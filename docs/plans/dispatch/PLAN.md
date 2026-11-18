@@ -159,7 +159,13 @@ The leader, given a target repo and a task ID:
    in `repos.yml`.
 2. Creates the run directory.
 3. Starts `claude --bg` with the worktree as working directory,
-   `--add-dir <run directory>`, and `--settings <file>` carrying the `Stop` hook.
+   `--add-dir <run directory>`, and `--settings <file>` carrying the `Stop` hook
+   and `claudeMdExcludes` (decision 10). The excludes come from the lister in
+   [`dogfood` `32`](../dogfood/32-child-sessions-skip-parent-instructions.md):
+   every `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/*.md` between the
+   worktree and `/`, minus the `keep` list. No hardcoded paths. The leader
+   keeps this settings file in the run directory, because **every resume must
+   pass it again**. A resume without `--settings` loads the excluded files.
 4. Records the session ID that `--bg` prints. `--bg` ignores `--session-id`, so
    the leader cannot choose it.
 5. Delivers the first prompt. A prompt passed as a positional argument with
@@ -168,11 +174,16 @@ The leader, given a target repo and a task ID:
 
 The child session loads the worktree's `CLAUDE.md`, settings, hooks, and
 skills, which is why work start uses a session in the target and not a leader
-subagent.
+subagent. **It also loads every instruction file above the worktree** —
+the wrapper's `CLAUDE.md` and any umbrella above it — unless the launch
+excludes them. Claude Code walks up to `/` and does not stop at a git root
+(found 2026-11-17; see the CLI facts).
 
 Acceptance: the worktree is registered; the session is listed by
 `claude agents`; `status.json` names the session ID; the child received its
-prompt.
+prompt; the child session contains no text from any parent instruction file
+(marker-phrase test, as in `dogfood` `32`), on the first launch and after a
+resume.
 
 ### 003 — the `Stop` hook
 
@@ -259,6 +270,15 @@ Settled by the user on 2026-10-22 unless marked. One line each.
    plan of waiting for `dogfood` to be un-parked. This settles the *ownership*
    half of open question 1: the worktree-registration verb is part of `12`, built
    here. It does not settle the *scope* half — see question 1 as narrowed.
+10. **A child session loads only its own instructions and the user's global
+    `~/.claude/CLAUDE.md`** (user, 2026-11-17). Every launch and every resume
+    passes `claudeMdExcludes` through `--settings`, listing the parent
+    instruction files at launch time, minus a `keep` list in `config.yml`.
+    Rules out hardcoded paths, because the generator does not know what sits
+    above a workspace. Rules out a symlinked layout, which isolates children
+    but hides them from plain `find` and `rg`. Shared with `proposals` `004`;
+    tabs the user opens directly are
+    [`dogfood` `32`](../dogfood/32-child-sessions-skip-parent-instructions.md).
 
 ## Open questions
 
@@ -290,6 +310,13 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
    from "done".
 6. **How long does the run directory live?** Delete it with the worktree, or
    keep logs for debugging until the user clears them.
+7. **Does `claudeMdExcludes` through `--settings` hold for `--bg` and for
+   `attach`?** It was tested with `claude -p` and `claude -p -r` only. `002`
+   launches with `--bg`. Unchecked: whether `--bg` applies it, and whether
+   `claude attach` keeps it or needs it again. Also unchecked: whether a
+   `--settings` list adds to a child's own committed `claudeMdExcludes` or
+   replaces it (the same question `003` asks for hooks). Settle before `002`
+   depends on it.
 
 ### CLI facts
 
@@ -301,8 +328,8 @@ depends on it.
 |---|---|
 | `--bg` | Detached interactive session; prints its id. Fits work start |
 | `claude agents`, `attach`, `logs`, `stop` | List, join, read, and stop background sessions |
-| `--resume <id>` | Re-enter a session |
-| `--settings <file-or-json>` | Inject the `Stop` hook |
+| `--resume <id>` | Re-enter a session. Must pass the same `--settings` again |
+| `--settings <file-or-json>` | Inject the `Stop` hook and `claudeMdExcludes` |
 | `--add-dir <dir>` | Give the child access to the run directory |
 | `--debug-file <path>` | Debug hook and MCP failures |
 | `-w` | Built-in worktree. Do not use: it bypasses `repos.yml` |
@@ -332,8 +359,19 @@ session):
   and it shows as untracked `.claude/worktrees/` in the main checkout.
   Decision 8 follows.
 
+**Found 2026-11-17** (`claude -p` sessions, marker phrase in each parent file).
+Full list in [`dogfood` `32`](../dogfood/32-child-sessions-skip-parent-instructions.md):
+
+- A session loads every `CLAUDE.md` from its working directory up to `/`, past
+  the git root. Parent `CLAUDE.local.md` and `.claude/rules/*.md` also load.
+- `claudeMdExcludes` blocks all three. It works from `--settings` with absolute
+  paths, with no file in the child.
+- `claude -p -r <id>` without `--settings` loads the excluded files again.
+
 **Not yet checked:**
 
+- Whether `--bg` and `attach` honour `claudeMdExcludes` from `--settings`.
+  Decides open question 7.
 - What a `--bg` session does after it finishes: idle, or exit.
 - Whether hooks from `--settings` merge with the child's own hooks or replace
   them. Decides `003`.

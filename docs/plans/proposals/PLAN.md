@@ -178,7 +178,12 @@ Then the leader:
 1. Resolves the target's main checkout through `repos.yml`.
 2. Reads the target's `tasks` declaration live.
 3. Starts `claude -p` with the target as working directory, so the session
-   loads the target's own `CLAUDE.md`, settings, hooks, and skills.
+   loads the target's own `CLAUDE.md`, settings, hooks, and skills. The launch
+   passes `--settings` with `claudeMdExcludes`, built by the same lister as
+   `dispatch` `002` (`dispatch` decision 10). Without it the session also loads
+   the wrapper's `CLAUDE.md` and every instruction file above it, and the
+   wrapper's rules are the leader's, not the target's. If the leader resumes
+   the session, it passes the same settings again.
 4. The session creates the task or epic with the target's own scripts, commits
    it under the target's commit schema, and prints the ID.
 5. The leader records the ID in `result` and sets `state: closed`.
@@ -200,8 +205,9 @@ question 5 for whether the leader starts a session for it or acts in-process.
 
 Acceptance: a ready proposal becomes a committed task in the target with the
 proposal's content; the proposal records the ID; the leader made no commit in
-the target; a failed hand-over leaves the proposal `ready`, not `handed_over`
-with no ID.
+the target; the hand-over session contains no text from any parent instruction
+file (marker-phrase test, as in `dogfood` `32`); a failed hand-over leaves the
+proposal `ready`, not `handed_over` with no ID.
 
 ### 005 — generalize the skill install loop
 
@@ -327,7 +333,7 @@ Read from `claude --help` on 2026-10-22 (installed version 2.1.309 on
 
 | Flag | Use | Unchecked |
 |---|---|---|
-| `-p` | One prompt, runs to the end, exits. Fits hand-over | Whether it loads the target's `CLAUDE.md`, hooks, and skills from the working directory exactly as an interactive session does |
+| `-p` | One prompt, runs to the end, exits. Fits hand-over | Whether it loads the target's hooks and skills exactly as an interactive session does. **Checked 2026-11-17 for instruction files:** it loads the target's `CLAUDE.md` and every parent instruction file up to `/`; `--settings` with `claudeMdExcludes` blocks the parents, and `-r` without it loads them again. See `dogfood` `32` |
 | `--allowedTools`, permission modes | Non-interactive permissions | Which combination lets the session run task scripts and commit without bypass |
 
 ## Done when
