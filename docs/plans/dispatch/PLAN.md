@@ -49,7 +49,8 @@ _Rewritten wholesale by `/wrap` at the end of each session — state, not a log.
 Never append a new dated entry; overwrite._
 
 - **current task** — none in flight. Effort promoted to active on 2026-11-12 and
-  `dogfood` `12` and `25` pulled in; no work started yet.
+  `dogfood` `12` and `25` pulled in; `32` pulled in on 2026-11-17. No work
+  started yet.
 - **next concrete step** — **`dogfood` `12`**, its "Full (deferred)" acceptance
   block. The design is already decided there as option (a) scoped; do not
   re-derive it. Settle open question 1 first — it is now a scope question inside
@@ -77,7 +78,8 @@ user when it stops or has a question.
 
 ## Dependencies
 
-Both are **pulled into this effort** (user, 2026-11-12). This effort drives them;
+All three are **pulled into this effort** — `12` and `25` on 2026-11-12, `32` on
+2026-11-17 (user). This effort drives them;
 it no longer waits on `dogfood` to be un-parked. Their files stay in
 `docs/plans/dogfood/` and keep their `dogfood` numbers — those paths are already
 referenced from the master plan, from `dogfood`'s task table and from `26`, and
@@ -88,8 +90,9 @@ for no gain. State is a field a plan owns, not a filesystem location.
 |---|---|
 | [`dogfood` `12`](../dogfood/12-worktree-membership.md) | A worktree lifecycle verb. No verb registers a worktree today, and `add-repo.py` refuses them. Work start creates and later removes one |
 | [`dogfood` `25`](../dogfood/25-worktree-divergence-is-invisible-debt.md), phase 1 | Divergence measurement. Every work-start worktree creates drift-from-`main` debt, and `status` cannot see it today |
+| [`dogfood` `32`](../dogfood/32-child-sessions-skip-parent-instructions.md) | The lister of parent instruction files that `002` passes as `claudeMdExcludes`, and the same exclusion for tabs the user opens in a child. Without it every child session loads the wrapper's rules |
 
-Neither needs [`proposals`](../proposals/PLAN.md). That is why this effort can
+None needs [`proposals`](../proposals/PLAN.md). That is why this effort can
 hold the active slot ahead of it — see the master plan's "Order, and why".
 
 `dogfood` `26` puts parallel work on the task record (a `Worktree` field). A
@@ -112,7 +115,9 @@ work-start worktree is that field made real.
 - **Merging or pushing.** The user reviews and merges. The leader never commits
   or merges in a child repo.
 - **Changes inside child repos.** The status channel is injected at launch; no
-  child repo gains a hook or a file.
+  child repo gains a hook or a tracked file. One exception, from `dogfood` `32`:
+  the repo verbs write `claudeMdExcludes` into each child's **untracked**
+  `.claude/settings.local.json`. Nothing is committed in the child.
 - **Rebasing a diverged worktree.** That is `25`'s `make integrate`, typed by the
   operator, never run by the leader.
 - **Claude Code's built-in worktree (`-w`).** It bypasses `repos.yml`.
@@ -121,13 +126,14 @@ work-start worktree is that field made real.
 
 In build order.
 
-The two pulled-in tasks come first. Their canonical status lives in their own
+The three pulled-in tasks come first. Their canonical status lives in their own
 files, not here.
 
 | # | Task | Status |
 |---|---|---|
 | `dogfood` [`12`](../dogfood/12-worktree-membership.md) | the worktree lifecycle verb — see `12`'s "Full (deferred)" block | see `12` |
 | `dogfood` [`25`](../dogfood/25-worktree-divergence-is-invisible-debt.md) | divergence measurement, phase 1 only | see `25` |
+| `dogfood` [`32`](../dogfood/32-child-sessions-skip-parent-instructions.md) | child sessions skip the instruction files above them: the lister, and the untracked settings for user-opened tabs | see `32` |
 | 001 | the run directory and its `status.json` schema | todo |
 | 002 | the launch: worktree, `claude --bg`, run directory, session ID | todo |
 | 003 | the `Stop` hook that writes `status.json` | todo |
@@ -279,6 +285,14 @@ Settled by the user on 2026-10-22 unless marked. One line each.
     but hides them from plain `find` and `rg`. Shared with `proposals` `004`;
     tabs the user opens directly are
     [`dogfood` `32`](../dogfood/32-child-sessions-skip-parent-instructions.md).
+11. **This effort also owns `dogfood` `32`** (user, 2026-11-17), on the same
+    terms as decision 9: the file stays in `dogfood`, this effort drives it.
+    `002` needs `32`'s lister, so building both here builds it once.
+12. **Leader launches compute the exclude list at launch time** (user,
+    2026-11-17). `002` and `proposals` `004` run the lister on every launch and
+    write the result into that run's `--settings` file, so the list never goes
+    stale. A resume reuses the run's file. Only tabs the user opens directly need
+    a refresh step, which is `32`'s.
 
 ## Open questions
 

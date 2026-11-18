@@ -1,7 +1,9 @@
 # 32 — a child session must not load the instruction files above it
 
-Status: **filed 2026-11-17**. The user approved the direction. Design details
-below are open to change until the task starts.
+Status: **filed 2026-11-17**. **Driven by [`dispatch`](../dispatch/PLAN.md)
+from 2026-11-17** (`dispatch` decision 11), on the same terms as `12` and `25`:
+the file stays here. The user approved the direction; see **Decisions** for
+what is settled.
 
 ## The defect
 
@@ -55,7 +57,8 @@ A child session starts in two ways. Both need the same exclusion list.
 
 **One lister, not two.** A script walks from a child to `/`. It lists every
 `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/*.md` it finds, removes the
-`keep` entries, and prints absolute paths. The launch and the settings writer
+`keep` entries, and prints absolute paths. It never lists the user's global
+files, `~/.claude/CLAUDE.md` and `~/.claude/rules/*.md` (decision 1). The launch and the settings writer
 both read its output. The generator does not know what sits above a workspace,
 so the lister uses **no hardcoded paths**. Whichever of this task and `dispatch`
 `002` starts first builds the lister. The other reuses it.
@@ -65,8 +68,9 @@ so the lister uses **no hardcoded paths**. Whichever of this task and `dispatch`
 1. `add-repo.py` and `bootstrap.sh` write `claudeMdExcludes` into each child's
    `.claude/settings.local.json`. They merge the key and keep every other key
    in that file.
-2. A refresh step rewrites the key when parent files change. Candidates:
-   `update.sh`, or the daily run. See open question 2.
+2. A local refresh step rewrites the key in every child, so it follows parent
+   files that were added or removed. Proposed home: the morning ff-only pull
+   (`pull.sh`, `make pull`). The remote daily run does not do it (decision 2).
 3. A check mode reports a child whose excludes are stale, and exits non-zero.
    Follow the `inject-kernel.py --check` precedent.
 
@@ -79,28 +83,43 @@ workspace-agnostic, the same rule `inject-kernel.py` follows for its text.
 - A child session contains no text from any parent instruction file. Test it
   with a marker phrase in each parent `CLAUDE.md`, `CLAUDE.local.md` and
   `.claude/rules/*.md`, as in the facts above.
-- The child's own instructions and `~/.claude/CLAUDE.md` still load.
+- The child's own instructions, `~/.claude/CLAUDE.md` and `~/.claude/rules/*.md`
+  still load. The lister never lists them, even when `~` is an ancestor.
 - A file on the `keep` list still reaches the child.
 - `add-repo.py` and `bootstrap.sh` write the key into
   `.claude/settings.local.json` only. No tracked file in the child changes.
 - Re-running either verb gives zero diff. Other keys in the file survive.
-- After a parent file is added, the refresh step adds it to the excludes, and
-  the check mode reported it as stale before the refresh.
+- After a parent file is added, the check mode reports the child as stale, and
+  the morning pull's refresh adds the file to the excludes.
 - The suite covers the lister, the writer, `keep`, and the check mode against
   the `git-workspace-test` fixture.
 
+## Decisions
+
+Settled by the user on 2026-11-17.
+
+1. **The lister stops before the user's global files.** `~/.claude/CLAUDE.md`
+   and `~/.claude/rules/*.md` are the user's global rules, not workspace rules,
+   so they always reach a child. This holds when `~` is an ancestor of the
+   workspace, which is the normal case under `~/src/`. (Was open question 1.)
+2. **Two refresh paths.** (a) Leader launches compute the exclude list at
+   launch time, so they never go stale (`dispatch` decision 12). (b) For tabs
+   the user opens directly, a local step rewrites each child's
+   `.claude/settings.local.json`. The proposed home is the morning ff-only pull;
+   a better local step can still replace it. The remote daily run does not do
+   it: the local paths do not exist there. (Was open question 2.)
+
 ## Open questions
 
-1. **Is `~/.claude/` a parent?** A workspace under `~/src/` has `~` as an
-   ancestor. The walk then finds `~/.claude/rules/*.md`, which are the user's
-   global rules, not a parent project's. The rule keeps
-   `~/.claude/CLAUDE.md`. The lister probably keeps the user's rules too, but
-   that is not tested. Also unchecked: a `~/CLAUDE.md`, which is a parent in
-   the plain sense.
-2. **Which step refreshes the excludes?** `update.sh` runs only when the
-   generator changes. The daily run is regular, but it runs remotely, where the
-   local paths do not exist. A local verb, or a check in `make status`, may fit
-   better.
+Move each to **Decisions** once resolved, rather than deleting it.
+
+1. ~~Is `~/.claude/` a parent?~~ **Settled** — decision 1. Still unchecked: a
+   `~/CLAUDE.md`, which is a parent in the plain sense and is excluded by
+   default.
+2. ~~Which step refreshes the excludes?~~ **Settled** — decision 2. Still open:
+   whether a local step better than the morning pull exists. `pull.sh` runs
+   unattended and its contract is "advance cleanly, or stop". Check that a
+   settings rewrite fits that contract, and that it runs when the pull declines.
 3. **How does `keep` name a file?** Absolute paths break when the workspace
    moves. Paths relative to the workspace root cannot name a file above the
    root without `..`.

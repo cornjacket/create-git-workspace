@@ -179,8 +179,8 @@ Then the leader:
 2. Reads the target's `tasks` declaration live.
 3. Starts `claude -p` with the target as working directory, so the session
    loads the target's own `CLAUDE.md`, settings, hooks, and skills. The launch
-   passes `--settings` with `claudeMdExcludes`, built by the same lister as
-   `dispatch` `002` (`dispatch` decision 10). Without it the session also loads
+   passes `--settings` with `claudeMdExcludes`, built at launch time by the
+   same lister as `dispatch` `002` (`dispatch` decisions 10 and 12). Without it the session also loads
    the wrapper's `CLAUDE.md` and every instruction file above it, and the
    wrapper's rules are the leader's, not the target's. If the leader resumes
    the session, it passes the same settings again.
