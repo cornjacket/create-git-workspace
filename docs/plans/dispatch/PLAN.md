@@ -327,10 +327,20 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
 7. **Does `claudeMdExcludes` through `--settings` hold for `--bg` and for
    `attach`?** It was tested with `claude -p` and `claude -p -r` only. `002`
    launches with `--bg`. Unchecked: whether `--bg` applies it, and whether
-   `claude attach` keeps it or needs it again. Also unchecked: whether a
-   `--settings` list adds to a child's own committed `claudeMdExcludes` or
-   replaces it (the same question `003` asks for hooks). Settle before `002`
-   depends on it.
+   `claude attach` keeps it or needs it again. `--bg` could not be tested on
+   2026-11-17 because of the trust refusal in question 8, and `attach` depends
+   on `--bg`. **Merge half answered** (2.1.327, 2026-11-17): a `--settings`
+   list adds to a child's own committed `claudeMdExcludes`; it does not replace
+   it. This says nothing about hooks, so `003`'s question stays open. Settle
+   the `--bg` and `attach` half before `002` depends on it.
+8. **How does work start handle the trust prompt?** On 2.1.327, `claude --bg`
+   refused to start in a folder whose trust prompt was never accepted:
+   "Workspace not trusted. Run `claude` in <path> once and accept the trust
+   prompt, then retry." It refused even in an established child repo
+   (`captains-log`). `claude -p` does not need trust. `002` starts `--bg` in a
+   **new** worktree, so each new worktree may need trust before the launch.
+   Not decided: how the leader gets past this, and whether that needs the user.
+   Gates `002`.
 
 ### CLI facts
 
@@ -382,10 +392,23 @@ Full list in [`dogfood` `32`](../dogfood/32-child-sessions-skip-parent-instructi
   paths, with no file in the child.
 - `claude -p -r <id>` without `--settings` loads the excluded files again.
 
+**Found 2026-11-17, by the leader** (2.1.327):
+
+- `claudeMdExcludes` lists **merge**. A child whose own `.claude/settings.json`
+  excludes file A, launched with `--settings` excluding file B, loaded neither.
+- `claude --bg` refuses to start in a folder whose trust prompt was never
+  accepted: "Workspace not trusted. Run `claude` in <path> once and accept the
+  trust prompt, then retry." Seen in `captains-log` too. `claude -p` needs no
+  trust. See open question 8.
+- **Reverse bleed.** A session rooted at a workspace that reads a file in a
+  child loads that child's `CLAUDE.md` into the leader's context.
+  `claudeMdExcludes` with the glob `<workspace>/*/CLAUDE.md` stopped it, and the
+  workspace's own `CLAUDE.md` still loaded. See `dogfood` `32` question 6.
+
 **Not yet checked:**
 
 - Whether `--bg` and `attach` honour `claudeMdExcludes` from `--settings`.
-  Decides open question 7.
+  Blocked by the trust refusal. Decides open question 7.
 - What a `--bg` session does after it finishes: idle, or exit.
 - Whether hooks from `--settings` merge with the child's own hooks or replace
   them. Decides `003`.

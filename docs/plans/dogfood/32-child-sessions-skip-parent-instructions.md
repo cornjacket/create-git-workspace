@@ -35,6 +35,20 @@ parent file.
    layout also isolates a child. But plain `find` and `rg` then skip symlinked
    children. **Do not use that layout.**
 
+Tested 2026-11-17 by the leader, on Claude Code 2.1.327:
+
+6. `claudeMdExcludes` lists **merge**. A child whose own `.claude/settings.json`
+   excludes file A, launched with `--settings` excluding file B, loaded neither
+   A nor B. The `--settings` list adds to the child's list.
+7. **Reverse bleed.** A session rooted at a workspace that reads a file in a
+   child loads that child's `CLAUDE.md` into the leader's context.
+   `claudeMdExcludes` with the glob `<workspace>/*/CLAUDE.md` stopped it, and
+   the workspace's own `CLAUDE.md` still loaded. Not tested: deeper child files
+   (`<child>/sub/CLAUDE.md`), a child's `CLAUDE.local.md`, and a child's
+   `.claude/rules/`.
+8. `--bg` and `attach` were not tested. `claude --bg` refused to start in a
+   folder with no accepted trust prompt. See `dispatch` open question 8.
+
 ## The rule
 
 A child session loads only two sets of instructions:
@@ -123,10 +137,17 @@ Move each to **Decisions** once resolved, rather than deleting it.
 3. **How does `keep` name a file?** Absolute paths break when the workspace
    moves. Paths relative to the workspace root cannot name a file above the
    root without `..`.
-4. **Do `claudeMdExcludes` lists merge across settings files?** If a child
-   commits its own `claudeMdExcludes` in `.claude/settings.json`, does the local
-   file add to it or replace it? The same question applies to `--settings` in
-   `dispatch` `002`.
+4. **Do `claudeMdExcludes` lists merge across settings files?** **Partly
+   answered** by fact 6: a `--settings` list adds to a child's committed
+   `.claude/settings.json` list, so `dispatch` `002` is safe on this point.
+   Still untested: whether `.claude/settings.local.json`, which this task
+   writes, also adds to `.claude/settings.json` rather than replacing it.
 5. **Does the leader session need the same rule?** The leader is rooted at the
    workspace root and loads any umbrella `CLAUDE.md` above it. Out of scope
    here; recorded so that it is a decision, not an omission.
+6. **Should this task also write leader-side excludes?** Fact 7: the leader
+   loads a child's `CLAUDE.md` when it reads a file in that child. One option:
+   write `<workspace>/*/CLAUDE.md` into the workspace's own untracked
+   `.claude/settings.local.json`. **The user has not decided.** If yes, also
+   test the deeper child files fact 7 left out. Related to question 5, which
+   covers the files *above* the leader rather than below it.
