@@ -174,9 +174,10 @@ The leader, given a target repo and a task ID:
    pass it again**. A resume without `--settings` loads the excluded files.
 4. Records the session ID that `--bg` prints. `--bg` ignores `--session-id`, so
    the leader cannot choose it.
-5. Delivers the first prompt. A prompt passed as a positional argument with
-   `--bg` was dropped in 2.1.308 — the session started idle. The leader
-   delivered it with `SendMessage` instead. See open question 3.
+5. Delivers the first prompt as a positional argument. On 2.1.308 `--bg`
+   dropped it and the session started idle, so the leader used `SendMessage`.
+   On 2.1.327 the positional prompt arrives (tested 2026-11-17). See open
+   question 3.
 
 The child session loads the worktree's `CLAUDE.md`, settings, hooks, and
 skills, which is why work start uses a session in the target and not a leader
@@ -291,8 +292,9 @@ Settled by the user on 2026-10-22 unless marked. One line each.
 12. **Leader launches compute the exclude list at launch time** (user,
     2026-11-17). `002` and `proposals` `004` run the lister on every launch and
     write the result into that run's `--settings` file, so the list never goes
-    stale. A resume reuses the run's file. Only tabs the user opens directly need
-    a refresh step, which is `32`'s.
+    stale. A resume reuses the run's file. Only the untracked settings files
+    `32` writes, in each child and in the workspace root, need a refresh step,
+    which is `32`'s.
 
 ## Open questions
 
@@ -312,10 +314,13 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
    Shared with `proposals`. **Partly settled by decision 7:** the mode is auto,
    the same as the leader. Still open: whether auto alone is enough, or the
    launch also scopes `--allowedTools`.
-3. **How does the leader deliver the first prompt?** The positional prompt was
-   dropped with `--bg`, and `SendMessage` worked. `SendMessage` is a tool of a
-   Claude session, so a `make` verb alone cannot start work. Either work start is
-   leader-only (skill, not verb), or another CLI path exists.
+3. ~~How does the leader deliver the first prompt?~~ **Answered by a fact**
+   (2.1.327, 2026-11-17): a positional prompt with `--bg` now arrives. The
+   2.1.308 drop is fixed, so a CLI path exists and a `make` verb can start
+   work without `SendMessage`. Original question: the positional prompt was
+   dropped with `--bg`, and `SendMessage` is a tool of a Claude session, so
+   either work start was leader-only (skill, not verb), or another CLI path
+   had to exist.
 4. **Which channel carries replies?** A file in the run directory, or
    `SendMessage` to the child. `SendMessage` reached this effort's own planning
    session, so it works between local sessions.
@@ -327,20 +332,35 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
 7. **Does `claudeMdExcludes` through `--settings` hold for `--bg` and for
    `attach`?** It was tested with `claude -p` and `claude -p -r` only. `002`
    launches with `--bg`. Unchecked: whether `--bg` applies it, and whether
-   `claude attach` keeps it or needs it again. `--bg` could not be tested on
-   2026-11-17 because of the trust refusal in question 8, and `attach` depends
-   on `--bg`. **Merge half answered** (2.1.327, 2026-11-17): a `--settings`
-   list adds to a child's own committed `claudeMdExcludes`; it does not replace
-   it. This says nothing about hooks, so `003`'s question stays open. Settle
-   the `--bg` and `attach` half before `002` depends on it.
-8. **How does work start handle the trust prompt?** On 2.1.327, `claude --bg`
-   refused to start in a folder whose trust prompt was never accepted:
-   "Workspace not trusted. Run `claude` in <path> once and accept the trust
-   prompt, then retry." It refused even in an established child repo
-   (`captains-log`). `claude -p` does not need trust. `002` starts `--bg` in a
-   **new** worktree, so each new worktree may need trust before the launch.
-   Not decided: how the leader gets past this, and whether that needs the user.
-   Gates `002`.
+   `claude attach` keeps it or needs it again. **Merge half answered**
+   (2.1.327, 2026-11-17): a `--settings` list adds to a child's own committed
+   `claudeMdExcludes`; it does not replace it. This says nothing about hooks,
+   so `003`'s question stays open. **`--bg` half answered** (2.1.327,
+   2026-11-17, after the user accepted trust by hand): `--bg` with `--settings`
+   applies the excludes. The child had no parent text and kept its own rules.
+   **Still open:** `attach`, which is interactive only and untested.
+8. **How does work start handle the trust prompt?** Gates `002`. **Not
+   decided.** Facts (2.1.327, 2026-11-17):
+   - `claude --bg` refuses to start in a folder whose trust prompt was never
+     accepted: "Workspace not trusted. Run `claude` in <path> once and accept
+     the trust prompt, then retry."
+   - Trust is per **exact** folder. `dev-workspace` was trusted, yet `--bg` in
+     `dev-workspace/captains-log` was refused until the user accepted the
+     prompt there by hand.
+   - No CLI flag sets trust. Claude Code stores it as
+     `projects[<path>].hasTrustDialogAccepted` in `~/.claude.json`, an internal
+     file, not a documented interface.
+   - `claude -p` skips trust.
+
+   `002` starts `--bg` in a **new** worktree, so every launch meets an
+   untrusted folder. Options:
+
+   | | Option | Cost |
+   |---|---|---|
+   | a | The user accepts the prompt once per new worktree | A manual step on every work start |
+   | b | Work start uses `claude -p` in the background, which needs no trust, and resumes with `-p -r` for questions | Loses `--bg`'s `agents` / `attach` / `logs` handling; every resume must repeat `--settings` |
+   | c | A fixed set of long-lived worktree folders, trusted once and reused | Changes `12`'s short-lived worktree model and decision 8's "create per task" |
+   | d | Write `hasTrustDialogAccepted` into `~/.claude.json` | Undocumented; bypasses a safety prompt; races with running sessions that rewrite the file. **The leader advises against it** |
 
 ### CLI facts
 
@@ -367,7 +387,8 @@ session):
 
 - `--bg` ignores `--session-id` and says "--bg manages the session id".
 - A prompt passed as a positional argument with `--bg` was dropped. The session
-  started idle and needed the prompt delivered by `SendMessage`.
+  started idle and needed the prompt delivered by `SendMessage`. **Fixed in
+  2.1.327** (see below).
 
 **Found in the first real dispatch** (2.1.308, this effort's own planning
 session):
@@ -400,20 +421,25 @@ Full list in [`dogfood` `32`](../dogfood/32-child-sessions-skip-parent-instructi
   accepted: "Workspace not trusted. Run `claude` in <path> once and accept the
   trust prompt, then retry." Seen in `captains-log` too. `claude -p` needs no
   trust. See open question 8.
+- Trust is per exact folder: a trusted workspace does not trust its children.
+  No CLI flag sets trust. It lives in `~/.claude.json` as
+  `projects[<path>].hasTrustDialogAccepted`, an internal file.
+- `claude --bg` with `--settings` carrying `claudeMdExcludes` works: the child
+  had no parent text and kept its own rules.
+- A positional prompt with `--bg` arrives. The 2.1.308 drop is fixed.
 - **Reverse bleed.** A session rooted at a workspace that reads a file in a
   child loads that child's `CLAUDE.md` into the leader's context.
   `claudeMdExcludes` with the glob `<workspace>/*/CLAUDE.md` stopped it, and the
-  workspace's own `CLAUDE.md` still loaded. See `dogfood` `32` question 6.
+  workspace's own `CLAUDE.md` still loaded. `dogfood` `32` now writes
+  leader-side excludes (its decision 3).
 
 **Not yet checked:**
 
-- Whether `--bg` and `attach` honour `claudeMdExcludes` from `--settings`.
-  Blocked by the trust refusal. Decides open question 7.
+- Whether `attach` keeps `claudeMdExcludes` from the `--bg` launch. `attach`
+  is interactive only. Decides the rest of open question 7.
 - What a `--bg` session does after it finishes: idle, or exit.
 - Whether hooks from `--settings` merge with the child's own hooks or replace
   them. Decides `003`.
-- Whether the positional-prompt drop is a defect fixed in a later version, or
-  intended. Decides open question 3.
 
 ## Done when
 

@@ -68,6 +68,7 @@ A child session starts in two ways. Both need the same exclusion list.
 |---|---|---|---|
 | Leader launch (work start, hand-over) | the leader | `--settings` on the launch and on every resume | `dispatch` `002`, `proposals` `004` |
 | A tab the user opens in a child | the user | the child's untracked `.claude/settings.local.json` | **this task** |
+| The leader session at the workspace root | the user | the workspace root's untracked `.claude/settings.local.json` | **this task** (decision 3) |
 
 **One lister, not two.** A script walks from a child to `/`. It lists every
 `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/*.md` it finds, removes the
@@ -77,15 +78,21 @@ both read its output. The generator does not know what sits above a workspace,
 so the lister uses **no hardcoded paths**. Whichever of this task and `dispatch`
 `002` starts first builds the lister. The other reuses it.
 
-## This task: tabs the user opens directly
+## This task: tabs the user opens directly, and the leader
 
 1. `add-repo.py` and `bootstrap.sh` write `claudeMdExcludes` into each child's
    `.claude/settings.local.json`. They merge the key and keep every other key
    in that file.
-2. A local refresh step rewrites the key in every child, so it follows parent
-   files that were added or removed. Proposed home: the morning ff-only pull
-   (`pull.sh`, `make pull`). The remote daily run does not do it (decision 2).
-3. A check mode reports a child whose excludes are stale, and exits non-zero.
+2. The generator writes leader-side excludes into the workspace root's
+   untracked `.claude/settings.local.json`, so every generated workspace gets
+   them (decision 3). Same merge rule: the file often holds permissions, so
+   never drop another key.
+3. A **separate local refresh step** rewrites the key in every child and in the
+   workspace root, so it follows parent files that were added or removed. It is
+   not part of the morning pull: a diverged branch must not stop it. The remote
+   daily run does not do it (decision 2).
+4. A check mode reports a child or workspace root whose excludes are stale,
+   and exits non-zero.
    Follow the `inject-kernel.py --check` precedent.
 
 **Never write the key into a committed settings file.** The paths are specific
@@ -104,7 +111,14 @@ workspace-agnostic, the same rule `inject-kernel.py` follows for its text.
   `.claude/settings.local.json` only. No tracked file in the child changes.
 - Re-running either verb gives zero diff. Other keys in the file survive.
 - After a parent file is added, the check mode reports the child as stale, and
-  the morning pull's refresh adds the file to the excludes.
+  the refresh step adds the file to the excludes. The refresh runs, and
+  succeeds, on a workspace whose branch has diverged.
+- A leader session that reads a file in a child loads only
+  `~/.claude/CLAUDE.md` (and the user's global rules) and the workspace's own
+  `CLAUDE.md`. Test each child-side pattern against a real file: `CLAUDE.md`,
+  `CLAUDE.local.md`, and `.claude/rules/`. Only `*/CLAUDE.md` is tested today.
+- Writing leader-side excludes into a workspace `settings.local.json` that
+  already holds permissions keeps every permission byte-identical.
 - The suite covers the lister, the writer, `keep`, and the check mode against
   the `git-workspace-test` fixture.
 
@@ -119,9 +133,18 @@ Settled by the user on 2026-11-17.
 2. **Two refresh paths.** (a) Leader launches compute the exclude list at
    launch time, so they never go stale (`dispatch` decision 12). (b) For tabs
    the user opens directly, a local step rewrites each child's
-   `.claude/settings.local.json`. The proposed home is the morning ff-only pull;
-   a better local step can still replace it. The remote daily run does not do
-   it: the local paths do not exist there. (Was open question 2.)
+   `.claude/settings.local.json`. It is its own step, independent of the
+   morning pull, so a diverged branch does not stop it (user, 2026-11-17,
+   replacing the earlier proposal to put it in the pull). The remote daily run
+   does not do it: the local paths do not exist there. (Was open question 2.)
+3. **This task also writes leader-side excludes.** The generator merges
+   `claudeMdExcludes` into the workspace root's untracked
+   `.claude/settings.local.json`, keeping every other key. The list has two
+   parts: the parent files above the workspace, from **the same lister** as the
+   child side (no fixed paths), and the child-side patterns
+   `<ws>/*/CLAUDE.md`, `<ws>/*/CLAUDE.local.md` and `<ws>/*/.claude/rules/**`.
+   Interim reference: `dev-workspace` uses exactly this shape by hand, with the
+   umbrella `CLAUDE.md` as its one parent entry. (Was open questions 5 and 6.)
 
 ## Open questions
 
@@ -130,10 +153,8 @@ Move each to **Decisions** once resolved, rather than deleting it.
 1. ~~Is `~/.claude/` a parent?~~ **Settled** — decision 1. Still unchecked: a
    `~/CLAUDE.md`, which is a parent in the plain sense and is excluded by
    default.
-2. ~~Which step refreshes the excludes?~~ **Settled** — decision 2. Still open:
-   whether a local step better than the morning pull exists. `pull.sh` runs
-   unattended and its contract is "advance cleanly, or stop". Check that a
-   settings rewrite fits that contract, and that it runs when the pull declines.
+2. ~~Which step refreshes the excludes?~~ **Settled** — decision 2: its own
+   local step, not the morning pull.
 3. **How does `keep` name a file?** Absolute paths break when the workspace
    moves. Paths relative to the workspace root cannot name a file above the
    root without `..`.
@@ -142,12 +163,12 @@ Move each to **Decisions** once resolved, rather than deleting it.
    `.claude/settings.json` list, so `dispatch` `002` is safe on this point.
    Still untested: whether `.claude/settings.local.json`, which this task
    writes, also adds to `.claude/settings.json` rather than replacing it.
-5. **Does the leader session need the same rule?** The leader is rooted at the
-   workspace root and loads any umbrella `CLAUDE.md` above it. Out of scope
-   here; recorded so that it is a decision, not an omission.
-6. **Should this task also write leader-side excludes?** Fact 7: the leader
-   loads a child's `CLAUDE.md` when it reads a file in that child. One option:
-   write `<workspace>/*/CLAUDE.md` into the workspace's own untracked
-   `.claude/settings.local.json`. **The user has not decided.** If yes, also
-   test the deeper child files fact 7 left out. Related to question 5, which
-   covers the files *above* the leader rather than below it.
+5. ~~Does the leader session need the same rule?~~ **Settled** — decision 3:
+   the leader-side list includes the parent files above the workspace.
+6. ~~Should this task also write leader-side excludes?~~ **Settled** —
+   decision 3: yes.
+7. **Do deeper child files reach the leader?** The interim patterns match one
+   level: `<ws>/*/CLAUDE.md`. Untested: a `<child>/sub/CLAUDE.md` loaded when
+   the leader reads a file in `<child>/sub/`. If it loads, the patterns need a
+   deeper glob. Also untested against a real file: `<ws>/*/CLAUDE.local.md`
+   and `<ws>/*/.claude/rules/**`. Settle by test before the patterns ship.
