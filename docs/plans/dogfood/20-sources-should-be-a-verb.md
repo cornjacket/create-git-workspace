@@ -133,6 +133,14 @@ have `status` ask the routine. Worth deciding deliberately rather than
 accreting — `10` was good work against the constraint it was given, and the
 constraint moved.
 
+**DECIDED 2026-11-17 (user): keep the flag. This question is closed.** The
+argument above is superseded. `make status` must work offline and in the remote
+sandbox. In both places no session exists to run the `--check`, so the flag is
+the only answer available there (`DESIGN.md` §8.5, offline fallback). The
+cost is accepted: the system holds two answers to one question, the flag and
+the verified check. The verified check outranks the flag when it can run, as
+"What landed" above describes.
+
 ## Open questions
 
 - **Does `status` want a network call?** It is currently local and fast, and

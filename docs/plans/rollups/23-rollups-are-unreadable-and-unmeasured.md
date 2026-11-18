@@ -188,6 +188,9 @@ is unaffected either way.
   of the esoterica is legitimate shorthand. Settle this before writing the
   rubric; it decides what *plain* means and it is the one dimension the rubric
   cannot be neutral about.
+  **Still open, deferred (user, 2026-11-17).** The user keeps this question
+  open while `rollups` is parked. Answer it when the effort resumes, before the
+  rubric is written.
 - **Does the judge grade a whole file or a bullet?** Whole-file catches "too
   long"; per-bullet catches "unexplained term" and localizes the fix. Probably
   both, at different dimensions.

@@ -267,6 +267,10 @@ kernel inside the child → add to the routine's `sources` → `routine-register
   remote-side chore for whoever does the next roster pass, not a membership
   question.
 
+  **Done — checked 2026-11-17.** `cornjacket/create-repo-mail` no longer exists
+  on GitHub: its URL returns 404 and `gh repo list` does not show it. Nothing
+  is left to archive or delete.
+
   What unlocked it: `DESIGN.md` §8.9's `second-brain` exemption is about the
   **vault**, not `second-brain-devkit`. The vault is a singleton *product* and
   not a repo on any floor; the devkit is a generator whose subject is its own
@@ -594,6 +598,12 @@ unpushed work is sitting in one of those clones first — which is exactly what
 - **`## Where I left off` is state, not a log.** Wrapped 08-07: three dated
   "what just happened" entries collapsed into current state. The dated history
   is `git log -p PLAN.md`, the same argument `11` made for `summary.md`.
+- **The cross-repo "announce which repo you are editing" rule stays out of
+  `commit-kernel.md`** (user, 2026-11-17; relevant to `17`, which edits that
+  kernel). The rule stays in the generated workspace `CLAUDE.md` only. The
+  kernel reaches every child repo in every workspace, which is too wide for this
+  rule. Commit `0ade33e`'s
+  body holds the original reasoning for the rule's placement.
 
 ## Done when
 
