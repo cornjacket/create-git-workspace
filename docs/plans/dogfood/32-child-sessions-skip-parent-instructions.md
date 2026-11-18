@@ -13,8 +13,11 @@ wrapper's `CLAUDE.md`, and any umbrella `CLAUDE.md` above the wrapper. The
 wrapper's rules are written for the leader, not for a child. A child that obeys
 them can act on its siblings or on the wrapper.
 
-`dev-workspace` uses an interim rule for this (its `CLAUDE.md`, rule 2, commit
-`5ec18c6`). This task makes the generator do it for every workspace.
+Two workspaces use interim rules for this, written by hand:
+`dev-workspace` (its `CLAUDE.md`, rule 2, commit `5ec18c6`) and
+`personal-workspace` (commit `3b22242`). Both also carry the leader-side
+excludes from decision 3. This task makes the generator do it for every
+workspace.
 
 ## Verified facts
 
@@ -46,8 +49,33 @@ Tested 2026-11-17 by the leader, on Claude Code 2.1.327:
    the workspace's own `CLAUDE.md` still loaded. Not tested: deeper child files
    (`<child>/sub/CLAUDE.md`), a child's `CLAUDE.local.md`, and a child's
    `.claude/rules/`.
-8. `--bg` and `attach` were not tested. `claude --bg` refused to start in a
-   folder with no accepted trust prompt. See `dispatch` open question 8.
+8. `claude --bg` refused to start in a folder with no accepted trust prompt.
+   Work start no longer uses `--bg` (`dispatch` decision 13), so `attach` does
+   not matter here.
+
+Tested 2026-11-17 by the leader, on 2.1.327. Fixture: workspace `ws`, child
+repo `ws/child`, worktree `ws/child-wt` of that child, an umbrella file above
+`ws`.
+
+9. **Control.** A leader session with no excludes read `child/f.txt`,
+   `child/sub/f.txt` and `child-wt/sub/f.txt`. It loaded the umbrella file, the
+   child's `CLAUDE.md`, the deeper `child/sub/CLAUDE.md`, the child's
+   `CLAUDE.local.md`, and the child's `.claude/rules/r.md`.
+10. **One-level patterns miss deeper files.** With `<ws>/*/CLAUDE.md`,
+    `<ws>/*/CLAUDE.local.md`, `<ws>/*/.claude/rules/**` and the umbrella path,
+    everything was blocked except the deeper `child/sub/CLAUDE.md`.
+11. **A deep glob blocks them.** With `<ws>/*/**/CLAUDE.md` in place of
+    `<ws>/*/CLAUDE.md`, everything was blocked, including the deeper file. The
+    workspace's own `CLAUDE.md` still loaded.
+12. **Local and project settings merge.** In a child, a committed
+    `.claude/settings.json` excluding A plus an untracked
+    `.claude/settings.local.json` excluding B loaded neither A nor B.
+13. **Worktrees inherit the main checkout's local settings.** A new worktree
+    has no untracked files, so it has no `CLAUDE.local.md` and no
+    `.claude/settings.local.json`. A session in the worktree still applied the
+    **main checkout's** `.claude/settings.local.json` excludes: removing that
+    file made the excluded umbrella file load in the worktree again. The
+    session did not load the main checkout's `CLAUDE.local.md`.
 
 ## The rule
 
@@ -95,6 +123,13 @@ so the lister uses **no hardcoded paths**. Whichever of this task and `dispatch`
    and exits non-zero.
    Follow the `inject-kernel.py --check` precedent.
 
+**Worktrees need no writer of their own** (fact 13). A session in a child's
+worktree applies the main checkout's `.claude/settings.local.json`, so the
+per-child writer covers that child's worktrees too, as long as the main
+checkout's file exists. Leader launches still pass `--settings`, because they
+must not depend on that file. A worktree placed directly under the workspace
+root is also covered on the leader side by the `<ws>/*/**/CLAUDE.md` pattern.
+
 **Never write the key into a committed settings file.** The paths are specific
 to one workspace on one machine. A shared child repo must stay
 workspace-agnostic, the same rule `inject-kernel.py` follows for its text.
@@ -110,13 +145,17 @@ workspace-agnostic, the same rule `inject-kernel.py` follows for its text.
 - `add-repo.py` and `bootstrap.sh` write the key into
   `.claude/settings.local.json` only. No tracked file in the child changes.
 - Re-running either verb gives zero diff. Other keys in the file survive.
+- A session in a worktree of a child gets no parent text, through the main
+  checkout's `settings.local.json` alone (fact 13).
 - After a parent file is added, the check mode reports the child as stale, and
   the refresh step adds the file to the excludes. The refresh runs, and
   succeeds, on a workspace whose branch has diverged.
 - A leader session that reads a file in a child loads only
   `~/.claude/CLAUDE.md` (and the user's global rules) and the workspace's own
-  `CLAUDE.md`. Test each child-side pattern against a real file: `CLAUDE.md`,
-  `CLAUDE.local.md`, and `.claude/rules/`. Only `*/CLAUDE.md` is tested today.
+  `CLAUDE.md`. The suite covers each child-side pattern against a real file:
+  `CLAUDE.md` at the child root and deeper (`child/sub/CLAUDE.md`),
+  `CLAUDE.local.md`, and `.claude/rules/`. The leader tested all of them by
+  hand on 2026-11-17 (facts 9-11).
 - Writing leader-side excludes into a workspace `settings.local.json` that
   already holds permissions keeps every permission byte-identical.
 - The suite covers the lister, the writer, `keep`, and the check mode against
@@ -142,9 +181,12 @@ Settled by the user on 2026-11-17.
    `.claude/settings.local.json`, keeping every other key. The list has two
    parts: the parent files above the workspace, from **the same lister** as the
    child side (no fixed paths), and the child-side patterns
-   `<ws>/*/CLAUDE.md`, `<ws>/*/CLAUDE.local.md` and `<ws>/*/.claude/rules/**`.
-   Interim reference: `dev-workspace` uses exactly this shape by hand, with the
-   umbrella `CLAUDE.md` as its one parent entry. (Was open questions 5 and 6.)
+   `<ws>/*/**/CLAUDE.md`, `<ws>/*/CLAUDE.local.md` and
+   `<ws>/*/.claude/rules/**`. The first pattern is `*/**/`, not `*/`, so it
+   also blocks deeper files such as `child/sub/CLAUDE.md` (facts 10-11; user,
+   2026-11-17). Interim reference: `dev-workspace` and `personal-workspace` use
+   exactly this shape by hand, with the umbrella `CLAUDE.md` as the one parent
+   entry. (Was open questions 5, 6 and 7.)
 
 ## Open questions
 
@@ -158,17 +200,15 @@ Move each to **Decisions** once resolved, rather than deleting it.
 3. **How does `keep` name a file?** Absolute paths break when the workspace
    moves. Paths relative to the workspace root cannot name a file above the
    root without `..`.
-4. **Do `claudeMdExcludes` lists merge across settings files?** **Partly
-   answered** by fact 6: a `--settings` list adds to a child's committed
-   `.claude/settings.json` list, so `dispatch` `002` is safe on this point.
-   Still untested: whether `.claude/settings.local.json`, which this task
-   writes, also adds to `.claude/settings.json` rather than replacing it.
+4. ~~Do `claudeMdExcludes` lists merge across settings files?~~ **Answered
+   by facts 6 and 12:** a `--settings` list and a `settings.local.json` list
+   both add to a child's committed `settings.json` list.
 5. ~~Does the leader session need the same rule?~~ **Settled** — decision 3:
    the leader-side list includes the parent files above the workspace.
 6. ~~Should this task also write leader-side excludes?~~ **Settled** —
    decision 3: yes.
-7. **Do deeper child files reach the leader?** The interim patterns match one
-   level: `<ws>/*/CLAUDE.md`. Untested: a `<child>/sub/CLAUDE.md` loaded when
-   the leader reads a file in `<child>/sub/`. If it loads, the patterns need a
-   deeper glob. Also untested against a real file: `<ws>/*/CLAUDE.local.md`
-   and `<ws>/*/.claude/rules/**`. Settle by test before the patterns ship.
+7. ~~Do deeper child files reach the leader?~~ **Answered by facts 9-11:**
+   yes, and `<ws>/*/**/CLAUDE.md` blocks them (decision 3). The
+   `CLAUDE.local.md` and `.claude/rules/**` patterns also work against real
+   files. Not tested: a `CLAUDE.local.md` or `.claude/rules/` **below** a
+   child's root. The one-level patterns would miss them.

@@ -31,7 +31,7 @@ and work start (this effort).
  │  proposals/   rough ─► shaped ─► ready ─► handed-over ─► closed   │
  │  runs/<id>/   status.json · questions · replies · logs            │
  └─────────┬──────────────────────────────────────┬──────────────────┘
-           │ 1. HAND-OVER   (claude -p)           │ 2. WORK START  (claude --bg)
+           │ 1. HAND-OVER   (claude -p)           │ 2. WORK START  (claude -p &)
            │ "create a task from this proposal"   │ "work on task 31"
            ▼                                      ▼
  ┌─ child repo · main checkout ─┐    ┌─ child repo · registered worktree ─┐
@@ -73,7 +73,7 @@ user when it stops or has a question.
 | Input | A ready proposal | An existing task ID |
 | Output | A task or epic ID | A branch ready for review |
 | Worktree | No — the target's main checkout | Yes, registered in `repos.yml` |
-| Session | Short `claude -p`, rooted in the target | `claude --bg`, rooted in the worktree |
+| Session | Short `claude -p`, rooted in the target | `claude -p` in the background, rooted in the worktree; each reply is `claude -p -r <id>` |
 | Back-and-forth | None | Status, questions, replies |
 
 ## Dependencies
@@ -103,7 +103,8 @@ work-start worktree is that field made real.
 **In:**
 
 - Creating a registered worktree for a task, through `12`'s verb.
-- Starting `claude --bg` rooted in that worktree.
+- Starting `claude -p` in the background, rooted in that worktree, and
+  resuming it with `claude -p -r <id>` to answer its questions (decision 13).
 - A run directory on the workspace side for status, questions, replies, and logs.
 - A `Stop` hook, injected at launch, that writes the session's status.
 - Leader verbs: start work, list runs, show status, reply.
@@ -135,7 +136,7 @@ files, not here.
 | `dogfood` [`25`](../dogfood/25-worktree-divergence-is-invisible-debt.md) | divergence measurement, phase 1 only | see `25` |
 | `dogfood` [`32`](../dogfood/32-child-sessions-skip-parent-instructions.md) | child sessions skip the instruction files above them: the lister, and the untracked settings for user-opened tabs | see `32` |
 | 001 | the run directory and its `status.json` schema | todo |
-| 002 | the launch: worktree, `claude --bg`, run directory, session ID | todo |
+| 002 | the launch: worktree, background `claude -p`, run directory, session ID | todo |
 | 003 | the `Stop` hook that writes `status.json` | todo |
 | 004 | status, questions, and replies | todo |
 | 005 | end of run: branch for review, worktree removal after merge | todo |
@@ -164,20 +165,27 @@ The leader, given a target repo and a task ID:
 1. Creates a worktree for a new branch through `12`'s verb, so it is registered
    in `repos.yml`.
 2. Creates the run directory.
-3. Starts `claude --bg` with the worktree as working directory,
-   `--add-dir <run directory>`, and `--settings <file>` carrying the `Stop` hook
-   and `claudeMdExcludes` (decision 10). The excludes come from the lister in
+3. Starts `claude -p` in the background (decision 13) with the worktree as
+   working directory, `--add-dir <run directory>`, and `--settings <file>`
+   carrying the `Stop` hook and `claudeMdExcludes` (decision 10). The excludes come from the lister in
    [`dogfood` `32`](../dogfood/32-child-sessions-skip-parent-instructions.md):
    every `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/*.md` between the
    worktree and `/`, minus the `keep` list. No hardcoded paths. The leader
    keeps this settings file in the run directory, because **every resume must
    pass it again**. A resume without `--settings` loads the excluded files.
-4. Records the session ID that `--bg` prints. `--bg` ignores `--session-id`, so
-   the leader cannot choose it.
-5. Delivers the first prompt as a positional argument. On 2.1.308 `--bg`
-   dropped it and the session started idle, so the leader used `SendMessage`.
-   On 2.1.327 the positional prompt arrives (tested 2026-11-17). See open
-   question 3.
+   A worktree session also applies the main checkout's untracked
+   `settings.local.json` (`dogfood` `32` fact 13). The launch does not rely
+   on that file.
+4. Records the session ID, so that every reply can resume the session. How
+   a `-p` launch yields its ID is open question 11. (Decision 6 covered `--bg`,
+   which work start no longer uses.)
+5. Passes the first prompt as the `-p` prompt.
+6. Answers each question from the child with `claude -p -r <id>` in the same
+   worktree, passing the **same** `--settings` file.
+
+**What `-p` costs** (decision 13): the user cannot attach to a running work
+session. `claude agents`, `attach` and `logs` do not see it. The user follows
+a run through the leader, the run directory, and the session transcript.
 
 The child session loads the worktree's `CLAUDE.md`, settings, hooks, and
 skills, which is why work start uses a session in the target and not a leader
@@ -186,16 +194,21 @@ the wrapper's `CLAUDE.md` and any umbrella above it — unless the launch
 excludes them. Claude Code walks up to `/` and does not stop at a git root
 (found 2026-11-17; see the CLI facts).
 
-Acceptance: the worktree is registered; the session is listed by
-`claude agents`; `status.json` names the session ID; the child received its
-prompt; the child session contains no text from any parent instruction file
-(marker-phrase test, as in `dogfood` `32`), on the first launch and after a
-resume.
+Acceptance: the worktree is registered; the background `claude -p` runs with
+no trust prompt in a new worktree; `status.json` names the session ID; the
+child received its prompt; a reply through `claude -p -r <id>` reaches the same
+session with the same `--settings`; the child session contains no text from
+any parent instruction file (marker-phrase test, as in `dogfood` `32`), on the
+first launch and after a resume.
 
 ### 003 — the `Stop` hook
 
 Injected with `--settings` at launch. Each time the child session stops, the
 hook writes `status.json` in the run directory. No child repo changes.
+
+Work start now runs `claude -p` (decision 13), which ends its process when a
+turn ends. Whether a `Stop` hook fires under `-p`, and whether `003` is still
+needed when process exit marks the end of a turn, is open question 10.
 
 Depends on an unchecked fact: whether hooks from `--settings` merge with the
 child's own hooks or replace them. If they replace them, injecting this hook
@@ -210,8 +223,8 @@ Leader verbs, for example `make runs` and `make run-status RUN=<slug>`. A run
 whose child is waiting on a question surfaces the question; the leader relays it
 to the user and delivers the reply.
 
-The reply channel is open (question 4): a file in the run directory, or
-`SendMessage` to the child session.
+The reply channel is `claude -p -r <id>` with the run's `--settings` file
+(decision 13; question 4 is answered).
 
 Acceptance: the leader lists every run with its state; a waiting run shows its
 question; a reply reaches the child.
@@ -237,7 +250,7 @@ work on task X" and "hand over proposal Y" load in the same moments, one skill.
 ### 007 — acceptance tests
 
 Extend `tests/run-tests.sh` against the `git-workspace-test` fixture. Replace the
-`claude --bg` call with a stub. Assert on the command line the leader builds, the
+background `claude -p` call, and the `claude -p -r` reply, with a stub. Assert on the command line the leader builds, the
 registered worktree, the run directory, and a `status.json` written by the hook
 script when run directly.
 
@@ -262,7 +275,9 @@ Settled by the user on 2026-10-22 unless marked. One line each.
    the effort; `003` must confirm it is possible.)
 5. **Child sessions do not run with bypass permissions.** The profile they do
    get is open question 2.
-6. **The session ID is recorded from `--bg`'s output, not chosen.** Found at
+6. **The session ID is recorded from `--bg`'s output, not chosen.**
+   *Overtaken by decision 13 on 2026-11-17: work start no longer uses `--bg`.
+   How a `-p` launch yields its ID is open question 11.* Found at
    launch on 2.1.308: `--bg` ignores `--session-id` ("--bg manages the session
    id"). Replaces the proposal's plan to start each session with
    `--session-id <uuid>`.
@@ -295,6 +310,16 @@ Settled by the user on 2026-10-22 unless marked. One line each.
     stale. A resume reuses the run's file. Only the untracked settings files
     `32` writes, in each child and in the workspace root, need a refresh step,
     which is `32`'s.
+13. **Work start runs `claude -p` in the background, not `claude --bg`**
+    (user, 2026-11-17; option (b) of question 8). `-p` needs no trust, so a new
+    worktree needs no manual step. The leader answers each question with
+    `claude -p -r <id>`, passing the same `--settings` file every time.
+    **Cost:** the user cannot attach to a running work session; `attach`,
+    `claude agents` and `logs` are not part of work start. Rejected: (a) a
+    manual trust step per worktree; (c) long-lived trusted worktree folders,
+    which conflict with decision 8 and `12`'s short-lived worktree; (d) writing
+    `hasTrustDialogAccepted` into `~/.claude.json`, which is undocumented,
+    bypasses a safety prompt, and races with running sessions.
 
 ## Open questions
 
@@ -320,13 +345,15 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
    work without `SendMessage`. Original question: the positional prompt was
    dropped with `--bg`, and `SendMessage` is a tool of a Claude session, so
    either work start was leader-only (skill, not verb), or another CLI path
-   had to exist.
-4. **Which channel carries replies?** A file in the run directory, or
-   `SendMessage` to the child. `SendMessage` reached this effort's own planning
-   session, so it works between local sessions.
+   had to exist. Since decision 13 the prompt is the `-p` prompt, so the
+   question no longer arises.
+4. ~~Which channel carries replies?~~ **Answered by decision 13:**
+   `claude -p -r <id>` with the run's `--settings` file. Original options: a
+   file in the run directory, or `SendMessage` to the child.
 5. **When is a run finished?** The `Stop` hook fires every time the child stops,
    including when it stops to ask. `status.json` needs a way to tell "waiting"
-   from "done".
+   from "done". Under decision 13 the same question applies to a `-p` process
+   that exits: it exits both when it finishes and when it stops to ask.
 6. **How long does the run directory live?** Delete it with the worktree, or
    keep logs for debugging until the user clears them.
 7. **Does `claudeMdExcludes` through `--settings` hold for `--bg` and for
@@ -338,9 +365,10 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
    so `003`'s question stays open. **`--bg` half answered** (2.1.327,
    2026-11-17, after the user accepted trust by hand): `--bg` with `--settings`
    applies the excludes. The child had no parent text and kept its own rules.
-   **Still open:** `attach`, which is interactive only and untested.
-8. **How does work start handle the trust prompt?** Gates `002`. **Not
-   decided.** Facts (2.1.327, 2026-11-17):
+   **`attach` half moot:** decision 13 drops `attach` from work start.
+   Fully answered.
+8. ~~How does work start handle the trust prompt?~~ **Settled by decision
+   13:** option (b). Facts (2.1.327, 2026-11-17):
    - `claude --bg` refuses to start in a folder whose trust prompt was never
      accepted: "Workspace not trusted. Run `claude` in <path> once and accept
      the trust prompt, then retry."
@@ -352,8 +380,8 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
      file, not a documented interface.
    - `claude -p` skips trust.
 
-   `002` starts `--bg` in a **new** worktree, so every launch meets an
-   untrusted folder. Options:
+   `002` as first written started `--bg` in a **new** worktree, so every
+   launch met an untrusted folder. Options:
 
    | | Option | Cost |
    |---|---|---|
@@ -361,6 +389,19 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
    | b | Work start uses `claude -p` in the background, which needs no trust, and resumes with `-p -r` for questions | Loses `--bg`'s `agents` / `attach` / `logs` handling; every resume must repeat `--settings` |
    | c | A fixed set of long-lived worktree folders, trusted once and reused | Changes `12`'s short-lived worktree model and decision 8's "create per task" |
    | d | Write `hasTrustDialogAccepted` into `~/.claude.json` | Undocumented; bypasses a safety prompt; races with running sessions that rewrite the file. **The leader advises against it** |
+9. **How does the leader know a background `-p` run's state?** No
+   `claude agents` lists it (decision 13). Candidates include the process ID,
+   its exit status, and output redirected into the run directory. Not decided.
+   Feeds `001`'s `status.json` and `004`'s `make runs`.
+10. **Does `003`'s `Stop` hook fit a `-p` run?** Unchecked: whether a `Stop`
+    hook from `--settings` fires under `-p` and under `-p -r`. If process exit
+    already marks the end of each turn, `003` may shrink or go. Not decided.
+11. **How does a `-p` launch yield its session ID?** Candidates: `-p` with
+    `--session-id <uuid>` chosen by the leader (refused only by `--bg` so far),
+    or the ID read from `--output-format json`. Unchecked on 2.1.327.
+12. **What if a reply arrives while the session still runs?** Two `-p -r`
+    processes on one session at once, or a reply racing the first run, are
+    untested. The leader may need to serialize resumes per run.
 
 ### CLI facts
 
@@ -370,8 +411,10 @@ depends on it.
 
 | Flag / command | Use |
 |---|---|
-| `--bg` | Detached interactive session; prints its id. Fits work start |
-| `claude agents`, `attach`, `logs`, `stop` | List, join, read, and stop background sessions |
+| `-p` | One prompt, runs to the end of the turn, exits. Work start runs it in the background (decision 13); needs no trust |
+| `-p -r <id>` | Resume a session non-interactively. Carries each reply. Must pass the same `--settings` again |
+| `--bg` | Detached interactive session; prints its id. **Not used by work start** (decision 13): it needs per-folder trust |
+| `claude agents`, `attach`, `logs`, `stop` | List, join, read, and stop `--bg` sessions. Do not see a `-p` run |
 | `--resume <id>` | Re-enter a session. Must pass the same `--settings` again |
 | `--settings <file-or-json>` | Inject the `Stop` hook and `claudeMdExcludes` |
 | `--add-dir <dir>` | Give the child access to the run directory |
@@ -432,12 +475,18 @@ Full list in [`dogfood` `32`](../dogfood/32-child-sessions-skip-parent-instructi
   `claudeMdExcludes` with the glob `<workspace>/*/CLAUDE.md` stopped it, and the
   workspace's own `CLAUDE.md` still loaded. `dogfood` `32` now writes
   leader-side excludes (its decision 3).
+- Fixture tests of the exclude patterns, local-settings merge, and worktrees
+  are `dogfood` `32` facts 9-13. The one `dispatch` needs: a session in a
+  worktree applies the main checkout's `.claude/settings.local.json`.
 
 **Not yet checked:**
 
-- Whether `attach` keeps `claudeMdExcludes` from the `--bg` launch. `attach`
-  is interactive only. Decides the rest of open question 7.
-- What a `--bg` session does after it finishes: idle, or exit.
+- Whether a `Stop` hook from `--settings` fires under `-p` and `-p -r`.
+  Decides open question 10.
+- Whether `-p` accepts `--session-id`, or what `--output-format json` reports.
+  Decides open question 11.
+- `attach`, and what a `--bg` session does after it finishes: moot for work
+  start since decision 13.
 - Whether hooks from `--settings` merge with the child's own hooks or replace
   them. Decides `003`.
 
