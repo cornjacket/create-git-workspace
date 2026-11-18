@@ -281,9 +281,13 @@ Settled by the user on 2026-10-22 unless marked. One line each.
    launch on 2.1.308: `--bg` ignores `--session-id` ("--bg manages the session
    id"). Replaces the proposal's plan to start each session with
    `--session-id <uuid>`.
-7. **Matching permission modes** (user, 2026-10-23). The leader and every child
-   run in the same mode (auto). Messages between sessions in different modes are
-   held for human approval. See the first-dispatch findings below.
+7. **Never mix bypass with the other permission modes** (user, 2026-10-23;
+   reworded 2026-11-17). The `crossSessionInbound` setting groups modes into two
+   classes: bypass is one class, and auto, acceptEdits and default form the
+   "prompting" class. Messages pass freely between sessions in the same class.
+   Messages across classes are held for human approval. The default is still
+   auto for every child, like the leader. The original wording, "the same mode",
+   was stricter than the real rule. See the first-dispatch findings below.
 8. **The leader creates and registers every worktree** (user, 2026-10-23). The
    child never picks one. Rules out a child making its own worktree that
    `repos.yml` cannot see, which the first dispatch did.

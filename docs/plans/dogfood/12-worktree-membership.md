@@ -13,16 +13,29 @@ rather than migrated with the others.
 
 `cornjacket/create-ai-builder` is not a repo directory — it is a container:
 
+HEADs as of 2026-11-17 (`git --git-dir=.bare worktree list`):
+
 ```
 create-ai-builder/
 ├── .bare/                 the real git dir (bare clone)
-├── main/                  worktree, branch main              84c13bc
-├── regression-infra/      worktree, branch regression-infra  cf5f1e9
-├── workspace-mgmt/        worktree, branch workspace-mgmt    904c4a3
-└── README.md              (container-level, untracked by any of them)
+├── main/                  worktree, branch main              969ad92
+├── regression-infra/      worktree, branch regression-infra  7916f70
+├── workspace-mgmt/        worktree, branch workspace-mgmt    7916f70
+└── README.md              symlink → main/README.md (tracked by main)
 ```
 
-All three worktrees are clean and pushed. This idiom is why the umbrella
+The HEADs move; re-run the command above rather than trust this diagram. When
+this task was filed (2026-08-03) they were `84c13bc` / `cf5f1e9` / `904c4a3`.
+
+**The two side branches no longer fit decision 2 (checked 2026-11-17).**
+`regression-infra` and `workspace-mgmt` sit at the same commit, `7916f70`
+(2026-08-07). It is an ancestor of `main`, which is 2 commits ahead. So their
+HEADs do not *match* `main` — every commit they carry is already in `main`'s
+history, but they are behind it. Decision 2's "same as main" test covers a
+branch equal to `main`, not one behind it. This records the fact only; the
+design question belongs to `dispatch`, which owns open question 1.
+
+At filing time all three worktrees were clean and pushed. This idiom is why the umbrella
 `CLAUDE.md` points at `./create-ai-builder/main` rather than at the directory —
 the directory itself is not something you can `cd` into and run git in.
 
@@ -187,9 +200,12 @@ Three things the move taught, none of them predicted above:
 
 ## Open questions
 
-- **Does the container's own `README.md` belong to anything?** It sits outside
-  every worktree and is tracked by no repo. Same class of artifact as the
-  umbrella `CLAUDE.md` that task `08` deletes.
+- ~~**Does the container's own `README.md` belong to anything?**~~ **Answered
+  2026-11-17: yes, to `main`.** `create-ai-builder/README.md` is a symlink to
+  `main/README.md`, and the `main` worktree tracks that file. So it is not an
+  orphan, and it is not the same class of artifact as the umbrella `CLAUDE.md`
+  that task `08` deleted. The original text said it was tracked by no repo; that
+  was wrong.
 - **What creates the bare clone?** `add-repo` runs `git clone <url> <path>`;
   a worktree layout needs `git clone --bare` into `<path>/.bare` and then a
   worktree per branch. That is the new write path, and it is the part with no
