@@ -8,8 +8,9 @@ README.md is a HYBRID, exactly like CLAUDE.md: the generator owns the block
 between the markers, you own every other byte. That is the only way the file can
 both reflect the workspace's current state and stay yours.
 
-WHAT IT SHOWS: the tracked repos (name, one-liner, path, muted/skipped/missing),
-the deliverable links, and whether the scheduled routine has been created.
+WHAT IT SHOWS: the tracked repos (name, one-liner, path, and the flags muted,
+skipped, no kernel, not checked out), the deliverable links, and whether the
+scheduled routine has been created.
 
 WHAT IT DOES NOT SHOW: the branch — mutable, and per-checkout for worktrees, so a
 value copied from the registry would eventually be a lie. Nor the last-run date,
@@ -61,6 +62,8 @@ def roster_rows(repos):
             flags.append("**skipped**")
         elif not r["report_inactivity"]:
             flags.append("muted")
+        if not r["inject_kernel"]:
+            flags.append("no kernel")
         # Worktree-safe: a linked worktree's .git is a FILE, not a directory.
         if not (checkout / ".git").exists():
             flags.append("**not checked out**")

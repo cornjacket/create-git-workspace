@@ -76,7 +76,7 @@ real interface and read better for anything with arguments.
 | `make routine-registered` | `routine-registered.py` | record that a repo is now in the routine's `sources` (§5.2). `ARGS="<name>"`, `--all`, or `--unset` |
 | `make routine-check` | `routine-registered.py --check` | list the repos whose registration is still outstanding |
 | `make inject-kernel` | `inject-kernel.py --all` | refresh the commit kernel in every tracked repo (§7) |
-| `make kernel-check` | `inject-kernel.py --check` | report stale/missing kernels without writing |
+| `make kernel-check` | `inject-kernel.py --check` | report stale/missing kernels without writing. Repos with `inject_kernel: false` are not reported |
 | — | `sync.py` | report which repos are readable. Read-only; it never clones |
 | — | `daily.sh` | the scheduled REMOTE routine's entry point (§4) |
 | — | `lib.sh`, `_status_lib.py`, `_repos_edit.py` | shared helpers, not run directly |
@@ -93,9 +93,10 @@ there. It refuses to overwrite (or remove) a pre-commit hook it did not write;
 and `bootstrap.sh` replays it onto a fresh machine. The verbs edit it as *text*,
 so its comments and ordering survive.
 
-- **`add-repo.py <url> [--name N] [--branch B] [--priority N]`** — clone it,
-  register it, seed its plan slot, and inject the commit kernel into the child's
-  `CLAUDE.md`. It clones *before* writing the entry, so a bad URL leaves the
+- **`add-repo.py <url> [--name N] [--branch B] [--priority N] [--no-kernel]`**
+  — clone it, register it, seed its plan slot, and inject the commit kernel into
+  the child's `CLAUDE.md`. `--no-kernel` registers it with `inject_kernel:
+  false` instead, and nothing goes into its `CLAUDE.md` (§7). It clones *before* writing the entry, so a bad URL leaves the
   registry untouched. It prints two follow-ups: commit the kernel from inside the
   child repo, and **add the repo to the routine's `sources`** (§5.2).
 
@@ -105,6 +106,8 @@ so its comments and ordering survive.
   It refuses only to *repoint* an entry: a different `url` or `--path` under a
   name already in the lockfile is a re-registration, so use `delete-repo
   --keep-checkout` and add it again.
+- **`inject-kernel.py <name>… --opt-out`** — record `inject_kernel: false` on
+  a registered repo. **`--opt-in`** records `true` and injects (§7).
 - **`routine-registered.py <name>…`** — record phase two of registration (§5.2).
   `--all` after one bulk edit of `sources`, `--unset` to reverse it, `--check` to
   list what is outstanding. The only writer of a `true`.
@@ -381,6 +384,35 @@ per-developer under `.workspace/daily-plans/`, so a tracked repo should have no
 
 `inject-kernel.py` never commits inside a child repo. You `cd` there and commit,
 so the change lands with your identity and that repo's hooks.
+
+### 7.1 Repos that opt out
+
+Every repo in the workspace folder is registered, but some must not carry the
+block:
+
+- a repo whose `CLAUDE.md` another tool generates, so an injected block would be
+  overwritten or would leak into that tool's output;
+- a test fixture.
+
+For these, `repos.yml` records `inject_kernel: false`. **An absent field means
+inject**, so a workspace that never opted out behaves as it always did.
+
+| You want to | Run |
+|---|---|
+| register a repo with the opt-out | `add-repo.py <url> --no-kernel` |
+| opt out a repo already registered | `inject-kernel.py <name> --opt-out` |
+| clear the opt-out and inject | `inject-kernel.py <name> --opt-in` |
+
+An opted-out repo is skipped by `inject-kernel.py --all`, is not reported by
+`--check`, and is not injected by `add-repo`'s reconcile. Naming it explicitly
+(`inject-kernel.py <name>`) prints that it opted out and writes nothing. The
+README roster marks it `no kernel`.
+
+`--opt-out` **does not remove** a block already in the child's `CLAUDE.md`.
+Remove it by hand inside the child, and commit there.
+
+The opt-out is separate from `mute-repo.py --skip`. A repo can skip the rollup,
+skip the kernel, both, or neither.
 
 ## 8. The workspace task-system is a triage area
 

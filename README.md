@@ -89,10 +89,11 @@ push; the closing print names that command.
 
 ### 2. Add / remove / mute repos ✅
 ```bash
-python3 .workspace/scripts/add-repo.py    <url> [--name N] [--branch B] [--priority N]
+python3 .workspace/scripts/add-repo.py    <url> [--name N] [--branch B] [--priority N] [--no-kernel]
 python3 .workspace/scripts/delete-repo.py <name>            # refuses a dirty/unpushed checkout
 python3 .workspace/scripts/mute-repo.py   <name> [--skip]   # hide on quiet days, or skip entirely
 python3 .workspace/scripts/routine-registered.py <name>    # phase two: it is in the routine's sources
+python3 .workspace/scripts/inject-kernel.py <name> --opt-out|--opt-in   # skip the commit kernel, or stop skipping
 ```
 Or `make add-repo ARGS="<url>"`. `add-repo` clones *before* registering (a bad
 URL leaves the registry untouched), seeds the repo's plan slot, and injects the
@@ -102,6 +103,15 @@ Re-running it over a registered repo **reconciles** rather than failing: it
 back-fills what is missing (an absent flag, a deleted plan slot, a stale kernel)
 and writes nothing when nothing is missing. It refuses only to *repoint* an
 entry — a different `url` or `--path` under an existing name.
+
+**A repo can opt out of the kernel.** A repo whose `CLAUDE.md` another tool
+generates, or a test fixture, must not get the block. `add-repo --no-kernel`
+records `inject_kernel: false` in `repos.yml`; `inject-kernel.py <name>
+--opt-out` / `--opt-in` sets or clears it later. An opted-out repo is skipped by
+`inject-kernel --all`, not reported by `--check`, and not injected by a
+reconcile. **An absent field means inject**, so existing workspaces are
+unchanged. Opting out never removes a block already injected. It is separate
+from `mute-repo --skip`.
 
 **Registration is two phases, and only the first is automatable.** The second —
 adding the repo to the scheduled routine's `sources` pre-clone list — happens in
@@ -120,7 +130,7 @@ as *text*, so its comments and ordering survive; `bootstrap.sh` replays it.
 
 Each verb also refreshes the workspace `README.md`'s **roster block** — the
 tracked repos with a one-line description each, their paths, and whether they are
-muted, skipped, or not checked out on this machine, plus the deliverable links
+muted, skipped, opted out of the kernel, or not checked out on this machine, plus the deliverable links
 and the scheduled routine's status. `add-repo` seeds a repo's description from
 the best available source — `--description`, else the repo's own **GitHub
 description** (`gh repo view`), else the first prose paragraph of its

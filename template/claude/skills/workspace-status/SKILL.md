@@ -20,7 +20,8 @@ exactly one copy to keep correct.
 ## The rules that matter most
 
 - **Never hand-edit `.workspace/repos.yml`.** It is a lockfile the verbs
-  (`add-repo.py` / `delete-repo.py` / `mute-repo.py`) maintain and
+  (`add-repo.py` / `delete-repo.py` / `mute-repo.py` / `routine-registered.py` /
+  `inject-kernel.py --opt-out|--opt-in`) maintain and
   `bootstrap.sh` replays onto a new machine.
 - **Never hand-write `summary.md` or `daily-plan-summary.md`.** They are runtime
   files owned by the daily run; the next run overwrites the day.

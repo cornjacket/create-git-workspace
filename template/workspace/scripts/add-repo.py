@@ -2,7 +2,7 @@
 """Register a repo in this workspace and clone it.
 
     add-repo.py <url> [--name N] [--path P] [--branch B] [--priority N]
-                      [--tags a,b] [--no-clone]
+                      [--tags a,b] [--no-clone] [--no-kernel]
 
 This is the write path for `.workspace/repos.yml`: you never hand-edit that
 file, you run this and the entry is maintained as a side effect. `bootstrap.sh`
@@ -17,6 +17,12 @@ writes nothing when nothing is missing. That is the same regeneration property
 unregistering it first. What it will NOT do is silently repoint an entry: a
 different `url` or `--path` for a name already in the lockfile is refused, since
 that is a re-registration, not a repair.
+
+`--no-kernel` registers the repo with `inject_kernel: false`: no commit kernel
+goes into its CLAUDE.md, now or on any later reconcile. Use it for a repo whose
+CLAUDE.md another tool generates, or a test fixture. On a reconcile it is
+back-filled like any other field — only when the entry has none. To change it
+on a registered repo, use `inject-kernel.py <name> --opt-out` / `--opt-in`.
 """
 import argparse
 import json
@@ -56,6 +62,9 @@ def main():
                          "first paragraph of its README/CLAUDE.md)")
     ap.add_argument("--no-clone", action="store_true",
                     help="register only; leave the checkout to `make bootstrap`")
+    ap.add_argument("--no-kernel", action="store_true",
+                    help="never inject the commit kernel into this repo's CLAUDE.md "
+                         "(records inject_kernel: false)")
     args = ap.parse_args()
 
     name = args.name or name_from_url(args.url)
@@ -145,6 +154,9 @@ def main():
         # entry is born outstanding and says so. Only `routine-registered.py`
         # ever writes a true here.
         (ROUTINE_FLAG, "false"),
+        # Written only when opting out. Absent means inject, so a default
+        # registration stays byte-identical to what it was before the field.
+        ("inject_kernel", "false" if args.no_kernel else None),
     ]
 
     if prior is None:
@@ -194,7 +206,18 @@ def main():
     # The commit kernel is what makes this repo's git log readable as telemetry,
     # so it goes in at registration rather than waiting to be remembered.
     kernel_note = ""
-    if (dest / ".git").exists():
+    # Read the entry as written, so a reconcile honors an opt-out recorded by
+    # an earlier run or by `inject-kernel --opt-out`, not only this run's flag.
+    entry = next(e for e in R.validate(REPOS_YML.read_text()) if e["name"] == name)
+    opted_out = entry.get("inject_kernel", True) is False
+    if args.no_kernel and prior is not None and not opted_out:
+        print(f"[add-repo] '{name}' already records inject_kernel: true — a "
+              "reconcile does not overwrite it. Opt out with: "
+              f"inject-kernel.py {name} --opt-out")
+    if opted_out:
+        print(f"[add-repo] '{name}' opted out of the commit kernel "
+              "(inject_kernel: false) — not injected")
+    elif (dest / ".git").exists():
         import subprocess
         r = subprocess.run(
             [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),

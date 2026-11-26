@@ -40,6 +40,15 @@
 #                     fall back to this file's order. Unset sorts last rather
 #                     than silently claiming the top band.           (default 3)
 #
+# Commit kernel (optional)
+# ------------------------
+#   inject_kernel     false = never inject the commit kernel into this repo's
+#                     CLAUDE.md — for a repo whose CLAUDE.md another tool
+#                     generates, or a test fixture.              (default true)
+#                     ABSENT MEANS INJECT. Written only by `add-repo
+#                     --no-kernel` and `inject-kernel.py <name> --opt-out /
+#                     --opt-in`. Opting out never removes a block already there.
+#
 # Routine registration
 # --------------------
 #   routine_registered

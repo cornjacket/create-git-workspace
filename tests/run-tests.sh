@@ -1056,6 +1056,97 @@ test_commit_kernel() {
 }
 
 # ---------------------------------------------------------------------------
+# 8i2. A repo can opt out of the commit kernel (task 33)
+#
+# Every repo in a workspace folder is registered, but a repo whose CLAUDE.md
+# another tool generates, or a test fixture, must not get the block. The opt-out
+# is `inject_kernel: false` in repos.yml, and ABSENT MEANS INJECT — the
+# back-compat half is pinned here too, not only the new path.
+# ---------------------------------------------------------------------------
+test_kernel_opt_out() {
+  section "8i2. Commit-kernel opt-out (inject_kernel: false)"
+  local ws; ws=$(new_ws ws-optout)
+  local S="$ws/.workspace/scripts" yml="$ws/.workspace/repos.yml" rm="$ws/README.md"
+  local bare="$SANDBOX/origin-optout.git" out
+  bare_origin "$bare"
+
+  # --- absent field: exactly as before ---
+  python3 "$S/add-repo.py" "$bare" --name plain >/dev/null 2>&1
+  assert_no_grep "a default registration writes no inject_kernel field" \
+    '^    inject_kernel:' "$yml"
+  assert_grep "...and still injects the kernel" 'git-workspace-commits:begin' \
+    "$ws/plain/CLAUDE.md"
+  assert_no_grep "...and the roster shows no opt-out" 'no kernel' "$rm"
+
+  # --- add-repo --no-kernel ---
+  out=$(python3 "$S/add-repo.py" "$bare" --name gen --no-kernel 2>&1)
+  assert_eq "--no-kernel records inject_kernel: false" "1" \
+    "$(sed -n '/^  - name: gen$/,/^  - name:/p' "$yml" | grep -c '^    inject_kernel: false$')"
+  assert_no_file "...and writes no CLAUDE.md into the child" "$ws/gen/CLAUDE.md"
+  case "$out" in *"opted out"*) ok "...and says it opted out" ;;
+                 *) bad "...and says it opted out" "$out" ;; esac
+  assert_grep "the roster marks it 'no kernel'" '\| \*\*gen\*\* \|.*no kernel' "$rm"
+  assert_no_grep "...and only it" '\| \*\*plain\*\* \|.*no kernel' "$rm"
+
+  # Land plain's kernel so --check has a clean baseline.
+  git -C "$ws/plain" add -A
+  git -C "$ws/plain" -c user.email="$TEST_AUTHOR" -c user.name=Dev commit -qm "docs: kernel"
+
+  # --- inject-kernel honors it ---
+  assert_succeeds "--check does not report an opted-out repo as missing" \
+    python3 "$S/inject-kernel.py" --check
+  python3 "$S/inject-kernel.py" --all >/dev/null 2>&1
+  assert_no_file "--all skips an opted-out repo" "$ws/gen/CLAUDE.md"
+  out=$(python3 "$S/inject-kernel.py" gen 2>&1)
+  case "$out" in *"opted out"*) ok "naming it explicitly says it opted out" ;;
+                 *) bad "naming it explicitly says it opted out" "$out" ;; esac
+  assert_no_file "...and injects nothing" "$ws/gen/CLAUDE.md"
+
+  # --- add-repo's reconcile honors it ---
+  local before; before=$(file_hash "$yml")
+  out=$(python3 "$S/add-repo.py" "$bare" --name gen 2>&1)
+  assert_no_file "a reconcile does not inject into an opted-out repo" "$ws/gen/CLAUDE.md"
+  assert_eq "...and leaves repos.yml byte-identical" "$before" "$(file_hash "$yml")"
+
+  # --- refusals ---
+  assert_fails "--opt-out needs repo names, not --all" \
+    python3 "$S/inject-kernel.py" --all --opt-out
+  assert_fails "--opt-out refuses an unregistered name" \
+    python3 "$S/inject-kernel.py" ghost --opt-out
+  assert_fails "--opt-out and --opt-in are exclusive" \
+    python3 "$S/inject-kernel.py" gen --opt-out --opt-in
+
+  # --- --opt-in clears it and injects ---
+  python3 "$S/inject-kernel.py" gen --opt-in >/dev/null 2>&1
+  assert_eq "--opt-in records inject_kernel: true" "1" \
+    "$(sed -n '/^  - name: gen$/,/^  - name:/p' "$yml" | grep -c '^    inject_kernel: true$')"
+  assert_grep "...and injects the kernel" 'git-workspace-commits:begin' "$ws/gen/CLAUDE.md"
+  assert_no_grep "...and the roster drops the mark" 'no kernel' "$rm"
+
+  # --- --opt-out on a registered repo; never removes a block ---
+  python3 "$S/inject-kernel.py" plain --opt-out >/dev/null 2>&1
+  assert_eq "--opt-out on a registered repo records false" "1" \
+    "$(sed -n '/^  - name: plain$/,/^  - name:/p' "$yml" | grep -c '^    inject_kernel: false$')"
+  assert_grep "...and does not remove the block already there" \
+    'git-workspace-commits:begin' "$ws/plain/CLAUDE.md"
+  subst_in_file "$ws/plain/CLAUDE.md" "Commit at **task granularity**" "AN OUTDATED RULE"
+  python3 "$S/inject-kernel.py" --all >/dev/null 2>&1
+  assert_grep "...and --all no longer refreshes it" 'AN OUTDATED RULE' "$ws/plain/CLAUDE.md"
+
+  # --- reconcile back-fills --no-kernel only when the field is absent ---
+  python3 "$S/add-repo.py" "$bare" --name third >/dev/null 2>&1
+  rm -f "$ws/third/CLAUDE.md"   # undo the default injection; the field is absent
+  python3 "$S/add-repo.py" "$bare" --name third --no-kernel >/dev/null 2>&1
+  assert_eq "a reconcile with --no-kernel back-fills an absent field" "1" \
+    "$(sed -n '/^  - name: third$/,/^  - name:/p' "$yml" | grep -c '^    inject_kernel: false$')"
+  out=$(python3 "$S/add-repo.py" "$bare" --name gen --no-kernel 2>&1)
+  assert_eq "...but never overwrites a recorded true" "1" \
+    "$(sed -n '/^  - name: gen$/,/^  - name:/p' "$yml" | grep -c '^    inject_kernel: true$')"
+  case "$out" in *"--opt-out"*) ok "...and points at --opt-out instead" ;;
+                 *) bad "...and points at --opt-out instead" "$out" ;; esac
+}
+
+# ---------------------------------------------------------------------------
 # 8j. The LIVE claude -p path, with `claude` stubbed
 #
 # --dry-run (covered in 8d) skips prompt rendering entirely, so the prompts
@@ -2343,6 +2434,7 @@ main() {
   test_daily_routine
   test_pull_trigger
   test_commit_kernel
+  test_kernel_opt_out
   test_claude_pipeline
   test_guide_and_skill
   test_optional_extras

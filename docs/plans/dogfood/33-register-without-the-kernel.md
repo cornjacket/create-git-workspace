@@ -1,6 +1,8 @@
 # 33 — register a repo without injecting the commit kernel
 
-Status: **filed 2026-11-26**. Filed from a `dev-workspace` leader hand-over.
+Status: **built 2026-11-26, awaiting review** — code, docs and tests landed;
+422 assertions pass. Not closed: the user reviews first. Filed from a
+`dev-workspace` leader hand-over.
 
 ## The defect
 

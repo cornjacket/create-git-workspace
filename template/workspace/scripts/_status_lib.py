@@ -141,6 +141,12 @@ def load_repos():
             "description": (r.get("description") or "").strip(),
             "enabled": r.get("enabled", True),
             "report_inactivity": r.get("report_inactivity", True),
+            # False = never inject the commit kernel into this repo's CLAUDE.md
+            # (a generated CLAUDE.md, a test fixture). ABSENT MEANS INJECT, so
+            # every entry written before the field existed behaves as before.
+            # Written only by `add-repo --no-kernel` and `inject-kernel
+            # --opt-out/--opt-in`.
+            "inject_kernel": r.get("inject_kernel", True) is not False,
             # Phase two of registration — see routine_registered() below. ABSENT
             # MEANS INCOMPLETE: the default is False, not True, so a repo
             # registered before this field existed reads as outstanding (which
