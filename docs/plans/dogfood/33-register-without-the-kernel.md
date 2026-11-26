@@ -2,9 +2,9 @@
 
 Status: **built 2026-11-26, awaiting review** — code, docs and tests landed,
 plus the `make kernel-opt-out` / `kernel-opt-in` targets the user asked for the
-same day; 430 assertions pass. Not closed: the user reviews first. Open:
-whether the field graduates into `DESIGN.md`. Filed from a
-`dev-workspace` leader hand-over.
+same day; 430 assertions pass. Not closed: the user reviews first. Filed from
+a `dev-workspace` leader hand-over. **On close, graduate decision 1 into
+`DESIGN.md`** — see **Decisions**.
 
 ## The defect
 
@@ -43,6 +43,21 @@ is separate, and this task does not change it.
 - **`add-repo.py` reconcile** does not run the injection for an opted-out repo.
 - **README roster** shows `no kernel` beside an opted-out repo, with the other
   flags (`muted`, `skipped`).
+
+## Decisions
+
+1. **The field graduates into `DESIGN.md` when this task closes** (user,
+   2026-11-26). Record the `inject_kernel` field and its rule: an absent field
+   means inject, so a workspace that never opted out behaves as before. Do not
+   edit `DESIGN.md` before the task closes. Suggested places:
+   - §8.6 *Membership verbs* — the field, `add-repo --no-kernel`, and
+     `inject-kernel --opt-out` / `--opt-in` with their `make` targets.
+   - §10 *Decisions locked* — a new row beside row 15. Row 15 says an absent
+     `routine_registered` means outstanding. This row says an absent
+     `inject_kernel` means inject. Both rules pick the default that keeps an
+     old entry correct.
+2. **`make` targets wrap the opt-out flags** (user, 2026-11-26): a `make`
+   target documents itself, because plain `make` lists every verb.
 
 ## Acceptance
 
