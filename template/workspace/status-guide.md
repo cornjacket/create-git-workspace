@@ -77,6 +77,8 @@ real interface and read better for anything with arguments.
 | `make routine-check` | `routine-registered.py --check` | list the repos whose registration is still outstanding |
 | `make inject-kernel` | `inject-kernel.py --all` | refresh the commit kernel in every tracked repo (§7) |
 | `make kernel-check` | `inject-kernel.py --check` | report stale/missing kernels without writing. Repos with `inject_kernel: false` are not reported |
+| `make kernel-opt-out` | `inject-kernel.py --opt-out` | record `inject_kernel: false`, so the kernel is never injected into the repo (§7.1). `ARGS="<name>…"` |
+| `make kernel-opt-in` | `inject-kernel.py --opt-in` | clear the opt-out, then inject (§7.1). `ARGS="<name>…"` |
 | — | `sync.py` | report which repos are readable. Read-only; it never clones |
 | — | `daily.sh` | the scheduled REMOTE routine's entry point (§4) |
 | — | `lib.sh`, `_status_lib.py`, `_repos_edit.py` | shared helpers, not run directly |
@@ -400,8 +402,8 @@ inject**, so a workspace that never opted out behaves as it always did.
 | You want to | Run |
 |---|---|
 | register a repo with the opt-out | `add-repo.py <url> --no-kernel` |
-| opt out a repo already registered | `inject-kernel.py <name> --opt-out` |
-| clear the opt-out and inject | `inject-kernel.py <name> --opt-in` |
+| opt out a repo already registered | `make kernel-opt-out ARGS="<name>"` (`inject-kernel.py <name> --opt-out`) |
+| clear the opt-out and inject | `make kernel-opt-in ARGS="<name>"` (`inject-kernel.py <name> --opt-in`) |
 
 An opted-out repo is skipped by `inject-kernel.py --all`, is not reported by
 `--check`, and is not injected by `add-repo`'s reconcile. Naming it explicitly

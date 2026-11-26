@@ -106,8 +106,9 @@ entry — a different `url` or `--path` under an existing name.
 
 **A repo can opt out of the kernel.** A repo whose `CLAUDE.md` another tool
 generates, or a test fixture, must not get the block. `add-repo --no-kernel`
-records `inject_kernel: false` in `repos.yml`; `inject-kernel.py <name>
---opt-out` / `--opt-in` sets or clears it later. An opted-out repo is skipped by
+records `inject_kernel: false` in `repos.yml`; `make kernel-opt-out
+ARGS="<name>"` / `make kernel-opt-in ARGS="<name>"` (or `inject-kernel.py
+<name> --opt-out` / `--opt-in`) sets or clears it later. An opted-out repo is skipped by
 `inject-kernel --all`, not reported by `--check`, and not injected by a
 reconcile. **An absent field means inject**, so existing workspaces are
 unchanged. Opting out never removes a block already injected. It is separate

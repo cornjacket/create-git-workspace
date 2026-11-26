@@ -9,7 +9,8 @@ SCRIPTS := .workspace/scripts
 
 .PHONY: help guide status bootstrap guard hook hook-check readme readme-check replan \
         new-work run run-dry aggregate pull add-repo delete-repo mute-repo \
-        routine-registered routine-check routine-flags inject-kernel kernel-check
+        routine-registered routine-check routine-flags inject-kernel kernel-check \
+        kernel-opt-out kernel-opt-in
 
 help: ## show this help
 	@echo "{{WORKSPACE_NAME}} — workspace commands"
@@ -64,7 +65,7 @@ run-dry: ## same, but with no LLM calls — deterministic placeholders
 # The repo verbs take arguments, and make reads bare words as extra goals — so
 # they are passed through ARGS. The scripts are the real interface; these are a
 # convenience. e.g. make add-repo ARGS="git@github.com:me/x.git --priority 1"
-add-repo: ## register + clone a repo   ARGS="<url> [--name N] [--branch B] [--priority N]"
+add-repo: ## register + clone a repo   ARGS="<url> [--name N] [--branch B] [--priority N] [--no-kernel]"
 	@python3 $(SCRIPTS)/add-repo.py $(ARGS)
 
 delete-repo: ## unregister a repo, refusing a dirty/unpushed checkout   ARGS="<name>"
@@ -93,3 +94,12 @@ inject-kernel: ## refresh the commit-discipline kernel in every tracked repo
 
 kernel-check: ## report which tracked repos have a missing/stale kernel
 	@python3 $(SCRIPTS)/inject-kernel.py --check
+
+# A repo whose CLAUDE.md another tool generates, or a test fixture, must not get
+# the kernel. These record `inject_kernel` in repos.yml; opting out never
+# removes a block already there (status-guide §7.1).
+kernel-opt-out: ## never inject the commit kernel into a repo   ARGS="<name>..."
+	@python3 $(SCRIPTS)/inject-kernel.py $(ARGS) --opt-out
+
+kernel-opt-in: ## clear a repo's kernel opt-out, then inject   ARGS="<name>..."
+	@python3 $(SCRIPTS)/inject-kernel.py $(ARGS) --opt-in

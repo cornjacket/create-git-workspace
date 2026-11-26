@@ -1144,6 +1144,24 @@ test_kernel_opt_out() {
     "$(sed -n '/^  - name: gen$/,/^  - name:/p' "$yml" | grep -c '^    inject_kernel: true$')"
   case "$out" in *"--opt-out"*) ok "...and points at --opt-out instead" ;;
                  *) bad "...and points at --opt-out instead" "$out" ;; esac
+
+  # --- the make targets: plain `make` lists every verb, so these must exist ---
+  out=$(make -C "$ws" 2>&1)
+  case "$out" in *kernel-opt-out*) ok "make lists kernel-opt-out" ;;
+                 *) bad "make lists kernel-opt-out" "$out" ;; esac
+  case "$out" in *kernel-opt-in*) ok "make lists kernel-opt-in" ;;
+                 *) bad "make lists kernel-opt-in" "$out" ;; esac
+  rm -f "$ws/gen/CLAUDE.md"
+  make -C "$ws" -s kernel-opt-out ARGS="gen" >/dev/null 2>&1
+  assert_eq "make kernel-opt-out ARGS=<name> records false" "1" \
+    "$(sed -n '/^  - name: gen$/,/^  - name:/p' "$yml" | grep -c '^    inject_kernel: false$')"
+  assert_no_file "...and injects nothing" "$ws/gen/CLAUDE.md"
+  make -C "$ws" -s kernel-opt-in ARGS="gen" >/dev/null 2>&1
+  assert_eq "make kernel-opt-in ARGS=<name> records true" "1" \
+    "$(sed -n '/^  - name: gen$/,/^  - name:/p' "$yml" | grep -c '^    inject_kernel: true$')"
+  assert_grep "...and injects the kernel" 'git-workspace-commits:begin' "$ws/gen/CLAUDE.md"
+  assert_fails "make kernel-opt-out with no ARGS is refused" make -C "$ws" -s kernel-opt-out
+  assert_fails "make kernel-opt-in with no ARGS is refused"  make -C "$ws" -s kernel-opt-in
 }
 
 # ---------------------------------------------------------------------------

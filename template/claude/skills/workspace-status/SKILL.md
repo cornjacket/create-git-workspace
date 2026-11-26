@@ -42,6 +42,7 @@ make pull                              fast-forward onto the routine's output
 make add-repo|delete-repo|mute-repo ARGS="…"   membership
 make routine-registered ARGS="…" | routine-check   phase two of registration
 make inject-kernel | kernel-check      the child commit kernel
+make kernel-opt-out|kernel-opt-in ARGS="<name>"   skip the kernel, or stop skipping
 ```
 
 `make` with no target lists everything. The scripts in `.workspace/scripts/` are

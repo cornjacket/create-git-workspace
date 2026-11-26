@@ -1,7 +1,9 @@
 # 33 — register a repo without injecting the commit kernel
 
-Status: **built 2026-11-26, awaiting review** — code, docs and tests landed;
-422 assertions pass. Not closed: the user reviews first. Filed from a
+Status: **built 2026-11-26, awaiting review** — code, docs and tests landed,
+plus the `make kernel-opt-out` / `kernel-opt-in` targets the user asked for the
+same day; 430 assertions pass. Not closed: the user reviews first. Open:
+whether the field graduates into `DESIGN.md`. Filed from a
 `dev-workspace` leader hand-over.
 
 ## The defect
@@ -33,6 +35,8 @@ is separate, and this task does not change it.
   `inject-kernel.py <name>… --opt-in` writes `inject_kernel: true` and then
   injects. The verb that owns the kernel also owns the switch, the same way
   `routine-registered.py --unset` owns its flag.
+  `make kernel-opt-out ARGS="<name>…"` and `make kernel-opt-in ARGS="<name>…"`
+  wrap them, so plain `make` lists the switch (user, 2026-11-26).
 - **`inject-kernel.py`:** `--all` skips an opted-out repo. `--check` does not
   report it. Naming it explicitly prints that it is opted out and injects
   nothing.
