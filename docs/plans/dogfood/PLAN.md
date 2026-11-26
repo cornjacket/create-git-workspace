@@ -141,6 +141,7 @@ In order. Acceptance is one line each until these are extracted into files.
 | 27 | ship the step-map convention into every child repo — [`27`](27-step-map-in-the-child-repo-kernel.md) | **filed 08-13** — a peer kernel beside the commit one; rule-of-three deliberately waived |
 | 31 | the workspace marker is an external contract — [`31`](31-marker-is-an-external-contract.md) | **done 11-12** — DESIGN.md §7.2 names the `dotfiles` dependency; no code change |
 | 32 | a child session must not load the instruction files above it — [`32`](32-child-sessions-skip-parent-instructions.md) | **filed 11-17** — **driven by [`dispatch`](../dispatch/PLAN.md) from 2026-11-17**. The repo verbs write the excludes into each child's untracked settings, and the generator writes leader-side excludes into the workspace root's; leader launches are `dispatch` `002` and `proposals` `004` |
+| 33 | register a repo without injecting the commit kernel — [`33`](33-register-without-the-kernel.md) | **filed 11-26** — `inject_kernel: false`, `add-repo --no-kernel`, `inject-kernel --opt-out/--opt-in` |
 | 10 | track incomplete routine registration; make `add-repo` idempotent | **done**, dogfooded into `dev-workspace` |
 | 05 | create the `/schedule` routine, add every repo to `sources` | **done** for the current roster |
 | 06 | run a full day: routine writes, `make pull` lands it | **done** — passed first try |
