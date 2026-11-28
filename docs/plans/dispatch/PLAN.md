@@ -137,6 +137,7 @@ canonical status lives in their own files, not here.
 |---|---|---|
 | 009 | question: do Claude Code's built-in background sessions already do part of work start? | todo |
 | 010 | need: a cap on how many child sessions the leader runs at once — place in build order not yet decided | todo |
+| 011 | need: a periodic, read-only status dashboard for the leader and its children — depends on `009`; place in build order not yet decided | todo |
 | `dogfood` [`12`](../dogfood/12-worktree-membership.md) | the worktree lifecycle verb — see `12`'s "Full (deferred)" block | see `12` |
 | `dogfood` [`25`](../dogfood/25-worktree-divergence-is-invisible-debt.md) | divergence measurement, phase 1 only | see `25` |
 | `dogfood` [`32`](../dogfood/32-child-sessions-skip-parent-instructions.md) | child sessions skip the instruction files above them: the lister, and the untracked settings for user-opened tabs | see `32` |
@@ -269,6 +270,95 @@ most **2 child sessions at once, across all repos**.
 default, and what the leader does at the cap. The decision is written into
 **Decisions**, and the build work is filed as its own task or folded into
 `001`-`006`.
+
+**Out:** no code and no design decisions in this task.
+
+### 011 — need: a periodic agent status dashboard
+
+Filed 2026-11-27 from the workspace leader's triage task `00e897`. This task
+records a need and what already exists. It does not design or build anything.
+**Depends on `009`**: its answer can change what the dashboard reads. Its place
+in the build order is not decided.
+
+**Owner decision (2026-11-27).** Hand this to `dispatch`. No interim work.
+
+**The user's requirements (2026-11-12).**
+
+- One line per agent, the leader and each child: state, a short description of
+  the task, and the token count when the run is finished or stale.
+- Refresh on a fixed interval in the terminal.
+- "The dashboard is not intelligent." Only agents spend tokens, and only to
+  write their own status.
+- The first list of states (`dispatched`, `in-progress`, `completed`, `stale`)
+  is replaced by gap 1 below.
+
+**Overlap with this plan (check before designing).** This plan already has the
+inputs:
+
+- `001` — the run directory `.workspace/runs/<date>-<slug>/` and its
+  `status.json` (target repo, task ID, worktree, branch, session ID, state,
+  last update).
+- `003` — the `Stop` hook that writes `status.json`.
+- `004` — the leader verbs `make runs` and `make run-status`. These run on
+  demand, not on an interval.
+
+The dashboard is the periodic, read-only view of those files. It must not make
+a second status format.
+
+**Gaps against this plan as written.**
+
+1. **State names — decided (user, 2026-11-12).** Use this plan's vocabulary:
+   `running`, `stopped`, `waiting`, `finished`. No new names. The dashboard
+   shows what `status.json` says.
+2. **Age, not extra states.** The dashboard shows an age column (time since the
+   last update) and colors rows by age:
+   - `finished`: recent finished work stands out; old finished work is dimmed.
+     This separates new results from old ones without a new state.
+   - `running` / `waiting`: an age past a threshold is flagged (for example
+     red). This replaces a `stale` state. A dead or hung agent writes nothing,
+     so only the dashboard can detect it, from the age alone. That stays
+     deterministic.
+   - The thresholds are config values. Color is an aid only: the age column
+     carries the same information for plain-text or no-color output.
+3. **No task description in `status.json`.** Write it once at launch, from the
+   task title, not on each update.
+4. **No token count.** The `Stop` hook can read the session transcript (the
+   hook input names its path) and sum the usage fields. That is a script, so it
+   costs no tokens. Check the transcript format against the installed version
+   first.
+5. **The leader has no status file.** The leader needs one too, written the
+   same way.
+
+**What exists since 2026-11-26** (added by the leader):
+
+- `claude agents --json`, built into Claude Code, lists every active session,
+  interactive and `claude -p`, with `pid`, `cwd`, `kind`, `name`, `status`
+  (`busy`/`idle`), `sessionId` and `startedAt`. It costs no tokens. `009` asks
+  whether it replaces part of `status.json`.
+- The leader starts children with `-n child:<repo>:<task>`, so the session name
+  carries the purpose.
+- `dotfiles` has `claude-sessions` and `claude-children [workspace]`. They print
+  that list as a table. A refresh loop works today:
+  `while clear; claude-children dev-workspace; do sleep 10; done`.
+- **Still missing:** per-run token counts, an age threshold that flags a stuck
+  `busy` session, and a task description beyond the session name.
+
+**Proposed shape (not decided).** `make dashboard` (or `make runs --watch`)
+runs a reader every N seconds. It is the same reader as `make runs`, so the two
+can never disagree.
+
+**Related:**
+
+- `010` — the cap on concurrent child sessions. It uses the token counts.
+  (The triage filed it as `9cebdd`.)
+- `cadence` task [`30`](../cadence/30-per-run-token-cost.md) — per-run token
+  cost for rollups. Reuse its counting method.
+
+**Done when.** The user has recorded decisions on the open parts: the reader
+and verb, the age thresholds and where they live, the token-count method, and
+the leader's status file. They are written into **Decisions**. The build work
+is filed as its own tasks or folded into `001`-`004`, building only what `009`
+shows Claude Code does not already give.
 
 **Out:** no code and no design decisions in this task.
 
