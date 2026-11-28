@@ -144,6 +144,7 @@ In order. Acceptance is one line each until these are extracted into files.
 | 33 | register a repo without injecting the commit kernel — [`33`](33-register-without-the-kernel.md) | **built 11-26, awaiting review** — 430 assertions; `inject_kernel: false`, `add-repo --no-kernel`, `make kernel-opt-out/kernel-opt-in` |
 | 34 | nothing tells the leader that the triage inbox has a new item — [`34`](34-triage-inbox-is-invisible.md) | **filed 11-28** — owner's design: `make triage`, a managed `CLAUDE.md` instruction, the rollup reports new items, roll-out via `update.sh`. Ten open questions, starting with what "new" means |
 | 36 | a leader's replies name work by bare IDs and restart their lists — [`36`](36-leader-replies-use-topic-labels.md) | **filed 11-28, blocked** — owner's rule: topic labels, `topic-N` items, titles not IDs, SHAs only in the table. Home is the managed `CLAUDE.md` block, which is at its 60-line cap |
+| 37 | the workspaces' task systems lag the child repos by two releases — [`37`](37-vendor-create-project-system-v0.3.0.md) | **filed 11-28** — owner approved: re-vendor `create-project-system` at the `v0.3.0` tag, `VERSION` included |
 | 10 | track incomplete routine registration; make `add-repo` idempotent | **done**, dogfooded into `dev-workspace` |
 | 05 | create the `/schedule` routine, add every repo to `sources` | **done** for the current roster |
 | 06 | run a full day: routine writes, `make pull` lands it | **done** — passed first try |
