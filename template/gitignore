@@ -46,3 +46,10 @@ __pycache__/
 #     took it — committed, it would travel to another clone (or into the remote
 #     sandbox) and be trusted there for hours after it stopped being true.
 /.workspace/state/routine-check.json
+
+# 4c. Run directories (`dispatch`) are MACHINE-LOCAL, like routine-check.json
+#     above. One directory per background child session: its status.json record,
+#     its --settings file, and each turn's prompt and output. A PID and a
+#     worktree path are only true on the machine that started the run, so the
+#     wrapper never tracks them, and setup.sh / update.sh never touch them.
+/.workspace/runs/

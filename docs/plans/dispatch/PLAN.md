@@ -48,18 +48,18 @@ and work start (this effort).
 _Rewritten wholesale by `/wrap` at the end of each session — state, not a log.
 Never append a new dated entry; overwrite._
 
-- **current task** — none in flight. Effort promoted to active on 2026-11-12 and
-  `dogfood` `12` and `25` pulled in; `32` pulled in on 2026-11-17. No work
-  started yet.
-- **next concrete step** — **build `001`**: the run directory and its
-  `status.json` schema. No open question gates it. `001`-`004` were revised to
-  match decision 14 on 2026-11-28. The owner settled the `stopped` meaning
-  (decision 16) and open question 5 (decision 17) on 2026-11-28. `003` still
-  needs the hook-merge check. `002` step 1 waits on **`dogfood` `12`** and open
-  question 1. `12`'s design is already decided there as option (a) scoped; do
-  not re-derive it. Read `25` phase 1 alongside it.
+- **current task** — none in flight. `001` done on 2026-11-28: the run
+  directory, the `/.workspace/runs/` re-ignore, and the `status.json` schema in
+  `template/workspace/scripts/_runs_lib.py`. Tests: suite section `8r`.
+- **next concrete step** — **build `002`**: the launch. It imports
+  `_runs_lib.py` for the record (`new_status`, `write_status`, `run_id`,
+  `child_name`) and must not restate a field. Step 1 waits on **`dogfood`
+  `12`** and open question 1. `12`'s design is already decided there as
+  option (a) scoped; do not re-derive it. Read `25` phase 1 alongside it.
+  Decisions 16 and 17 settled `stopped` and the `waiting`/`finished` rule;
+  `003` still needs the hook-merge check.
 - **files mid-edit** — none.
-- **uncommitted / unpushed** — none as of 2026-11-28 (not pushed).
+- **uncommitted / unpushed** — none uncommitted; not pushed.
 - **open questions** — see **Open questions**. Question 1 no longer gates the
   effort's *start*; it gates `12`'s shape. Decision 9 records what the promotion
   settled.
@@ -131,7 +131,7 @@ work-start worktree is that field made real.
 In build order.
 
 `009` is done (decision 14), and `001`-`004` were revised to match it on
-2026-11-28. `001` is next. It needs no pulled-in task. The three pulled-in
+2026-11-28. `001` is done (2026-11-28). `002` is next. The three pulled-in
 tasks gate `002` (`12`, `32`) and `005` (`12`, `25`). Their
 canonical status lives in their own files, not here.
 
@@ -143,8 +143,8 @@ canonical status lives in their own files, not here.
 | `dogfood` [`12`](../dogfood/12-worktree-membership.md) | the worktree lifecycle verb — see `12`'s "Full (deferred)" block | see `12` |
 | `dogfood` [`25`](../dogfood/25-worktree-divergence-is-invisible-debt.md) | divergence measurement, phase 1 only | see `25` |
 | `dogfood` [`32`](../dogfood/32-child-sessions-skip-parent-instructions.md) | child sessions skip the instruction files above them: the lister, and the untracked settings for user-opened tabs | see `32` |
-| 001 | the run directory and its `status.json` schema — **next**; not gated | todo |
-| 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — step 1 gated by open question 1 | todo |
+| 001 | the run directory and its `status.json` schema — schema in `template/workspace/scripts/_runs_lib.py` | done |
+| 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — **next**; step 1 gated by open question 1 | todo |
 | 003 | the `Stop` hook that writes `status.json` — gated by the hook-merge check; implements decision 17 | todo |
 | 004 | status, questions, and replies: `status.json` as the record, `claude agents` as the live view | todo |
 | 005 | end of run: branch for review, worktree removal after merge | todo |
@@ -496,7 +496,13 @@ Contents:
 | `turns/<n>.json` | turn script | stdout of `claude -p --output-format json` for turn `n` |
 | `turns/<n>.stderr` | turn script | stderr of turn `n` |
 
-`status.json` fields:
+`status.json` fields. **The schema's one home is the code:**
+[`template/workspace/scripts/_runs_lib.py`](../../../template/workspace/scripts/_runs_lib.py)
+(`FIELDS`, `STATES`, `SCHEMA_VERSION`), with the atomic `write_status` and the
+validating `read_status`. `002`-`004` import it and do not restate a field.
+This table describes it; if the two differ, the code wins and the table is
+fixed.
+
 
 | Field | Set | Meaning |
 |---|---|---|

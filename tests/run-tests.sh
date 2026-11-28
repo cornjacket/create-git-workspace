@@ -54,6 +54,7 @@ EXPECTED_TRACKED="\
 .workspace/prompts/polish.md
 .workspace/repos.yml
 .workspace/scripts/_repos_edit.py
+.workspace/scripts/_runs_lib.py
 .workspace/scripts/_status_lib.py
 .workspace/scripts/add-repo.py
 .workspace/scripts/aggregate-plans.py
@@ -2303,6 +2304,119 @@ PY
 }
 
 # ---------------------------------------------------------------------------
+# 8r. The run directory and its status.json record (dispatch 001)
+#
+# A run directory holds one background child session's record. It is
+# MACHINE-LOCAL: ignored by the wrapper, never touched by setup.sh or update.sh.
+# The record must survive without `claude agents`, so the write/read test runs
+# with `claude` absent from PATH.
+# ---------------------------------------------------------------------------
+test_run_directory() {
+  section "8r. Run directory and status.json (dispatch 001)"
+  local ws; ws=$(new_ws ws-runs)
+  local rd="$ws/.workspace/runs/2026-11-28-childrepo-31"
+
+  # 1. Ignored by the wrapper, and guard.sh still passes.
+  assert_succeeds "git ignores .workspace/runs/x/status.json" \
+    git -C "$ws" check-ignore -q .workspace/runs/x/status.json
+  assert_fails "...but the rest of .workspace/ stays tracked" \
+    git -C "$ws" check-ignore -q .workspace/repos.yml
+  mkdir -p "$rd/turns"
+  echo '{}' > "$rd/settings.json"
+  echo 'work on task 31' > "$rd/turns/1.prompt.md"
+  echo '{"result":"r"}' > "$rd/turns/1.json"
+  : > "$rd/turns/1.stderr"
+  git -C "$ws" add -A
+  assert_empty "a run directory never reaches the wrapper index" \
+    "$(git -C "$ws" status --porcelain)"
+  local out rc
+  out=$(cd / && "$ws/.workspace/scripts/guard.sh" 2>&1); rc=$?
+  assert_eq "guard.sh passes with a run directory present" "0" "$rc"
+
+  # 3. Write and read back an exited turn's record with no `claude` on PATH.
+  #    The PATH holds python3 alone, so a hidden `claude` call would fail loud.
+  local bin="$SANDBOX/runs-bin"; mkdir -p "$bin"
+  # Link the real interpreter, not `command -v python3`: under pyenv (or asdf)
+  # that is a shell shim, which needs its own tools on PATH.
+  ln -sf "$(python3 -c 'import sys; print(sys.executable)')" "$bin/python3"
+  if PATH="$bin" command -v claude >/dev/null 2>&1; then
+    bad "claude is absent from the test PATH" "found: $(PATH="$bin" command -v claude)"
+  else
+    ok "claude is absent from the test PATH"
+  fi
+  out=$(PATH="$bin" python3 - "$ws/.workspace/scripts" "$rd" 2>&1 <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import _runs_lib as R
+rd = sys.argv[2]
+s = R.new_status(repo="childrepo", task="31", title="Add a reset email",
+                 worktree="/abs/childrepo-31", branch="work/31",
+                 session_id="0b4e7a52-1f6c-4d0e-9a51-7f0c2d9e3b11", pid=4242)
+R.write_status(rd, s)
+s = R.read_status(rd)
+s.update(state=R.STOPPED, pid=None, exit_code=1, result_file=R.result_file(1))
+R.write_status(rd, s)
+print(json.dumps(R.read_status(rd), sort_keys=True))
+PY
+); rc=$?
+  assert_eq "an exited turn's record writes and reads back without claude" "0" "$rc"
+  local got want
+  got=$(printf '%s' "$out" | python3 -c 'import json,sys; print(" ".join(sorted(json.load(sys.stdin))))' 2>&1)
+  # The field list from the plan's 001 table, typed out here on purpose: the
+  # test checks the code against the plan, not the code against itself.
+  want="branch exit_code name pid repo result_file schema session_id started_at state task title turn updated_at worktree"
+  assert_eq "read-back has every schema field and no other" "$want" "$got"
+  got=$(printf '%s' "$out" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print(d["schema"], d["state"], d["turn"], d["pid"], d["exit_code"], d["result_file"], d["name"])' 2>&1)
+  assert_eq "read-back holds the exit record" \
+    "1 stopped 1 None 1 turns/1.json child:childrepo:31" "$got"
+  assert_empty "an atomic write leaves no temporary file" \
+    "$(find "$rd" -maxdepth 1 -name '.status.*' 2>/dev/null)"
+
+  # The reader refuses a record that does not match the schema.
+  local bad_rd="$SANDBOX/runs-bad"; mkdir -p "$bad_rd"
+  echo '{"schema":1,"state":"running"}' > "$bad_rd/status.json"
+  assert_fails "read_status refuses a record with missing fields" \
+    python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; R.read_status(sys.argv[2])' \
+    "$ws/.workspace/scripts" "$bad_rd"
+  assert_fails "write_status refuses an unknown state" \
+    python3 -c '
+import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R
+s = R.new_status(repo="r", task="1", title="t", worktree="/w", branch="b", session_id="u")
+s["state"] = "done"; R.write_status(sys.argv[2], s)' \
+    "$ws/.workspace/scripts" "$bad_rd"
+  assert_fails "run_id refuses a task ID with a slash" \
+    python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; R.run_id("r", "../x")' \
+    "$ws/.workspace/scripts"
+  assert_eq "run_id names the directory <date>-<repo>-<task>" "2026-11-28-childrepo-31" \
+    "$(python3 -c 'import sys, datetime; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; print(R.run_id("childrepo", "31", datetime.date(2026, 11, 28)))' "$ws/.workspace/scripts" 2>&1)"
+
+  # 2. update.sh leaves the run directory byte-for-byte alone, at zero diff.
+  local before after f
+  before=$(cd "$rd" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$f" "$(file_hash "$f")"; done)
+  "$GEN_ROOT/update.sh" "$ws" >/dev/null 2>&1
+  after=$(cd "$rd" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$f" "$(file_hash "$f")"; done)
+  assert_eq "update.sh leaves every run-directory file unchanged" "$before" "$after"
+  assert_eq "update.sh over a workspace with a run: wrapper diff is zero lines" \
+    "0" "$(git -C "$ws" diff | wc -l | tr -d ' ')"
+  assert_empty "...and nothing is modified or untracked" "$(git -C "$ws" status --porcelain)"
+
+  # 4. The schema lives in one place: only _runs_lib.py names its fields, and
+  #    the plan cites that file.
+  local others
+  others=$(grep -l -E '"(result_file|exit_code|session_id)"' "$GEN_ROOT"/template/workspace/scripts/* 2>/dev/null \
+    | grep -v '/_runs_lib\.py$')
+  assert_empty "no other script restates the status.json fields" "$others"
+  if grep -q '_runs_lib\.py' "$GEN_ROOT/docs/plans/dispatch/PLAN.md" "$GEN_ROOT/DESIGN.md" 2>/dev/null; then
+    ok "the plan (or DESIGN.md) cites the schema's one home"
+  else
+    bad "the plan (or DESIGN.md) cites the schema's one home" "no mention of _runs_lib.py"
+  fi
+}
+
+# ---------------------------------------------------------------------------
 # 9. Push round-trip against a LOCAL bare remote (no network)
 # ---------------------------------------------------------------------------
 test_local_remote() {
@@ -2469,6 +2583,7 @@ main() {
   test_routine_registration
   test_routine_sync
   test_per_repo_replan
+  test_run_directory
   test_local_remote
   test_github_remote
 

@@ -12,6 +12,8 @@
 #             everything outside the CLAUDE.md markers.
 #   runtime — .workspace/state/**, summary.md, daily-plan-summary.md. The daily
 #             status routine owns those; update must never race it.
+#   machine-local — .workspace/runs/** (run directories) and
+#             .workspace/state/routine-check.json. Untracked and never written here.
 #
 # It also never commits. The whole point is to leave a reviewable diff.
 set -euo pipefail

@@ -1,0 +1,218 @@
+"""The run directory and its `status.json` record — the one place the schema lives.
+
+A RUN is one background child session the leader starts on one task in one
+child repo (`dispatch`). Each run gets a directory:
+
+    .workspace/runs/<YYYY-MM-DD>-<repo>-<task>/
+        status.json            the record (schema below)
+        settings.json          the run's --settings file         (launch, 002)
+        turns/<n>.prompt.md    the prompt for turn n              (launch, reply)
+        turns/<n>.json         stdout of `claude -p --output-format json`
+        turns/<n>.stderr       stderr of turn n
+
+The directory is MACHINE-LOCAL, like `.workspace/state/routine-check.json`: the
+template `.gitignore` re-ignores `/.workspace/runs/`, nothing commits it, and
+setup.sh / update.sh never touch it. A PID and a worktree path are only true on
+the machine that started the run.
+
+WHY THE RECORD IS A FILE AND NOT `claude agents`. `claude agents --json` lists a
+live `-p` run, but the entry is gone once the process exits. The exit code and
+the result are exactly what the leader needs after that moment, so the run
+directory keeps them. `claude agents` is a live view only; no field below comes
+only from it. Nothing in this module calls `claude`.
+
+THE SCHEMA IS DEFINED HERE ONLY. The turn script, the Stop hook and the status
+verbs import FIELDS, STATES and the helpers below; none of them restates a field
+name. Add a field here, bump SCHEMA_VERSION if a reader could misread an old
+file, and update the plan's table that cites this module.
+
+Every write is atomic: a temporary file in the run directory, then
+os.replace(). The turn script and the Stop hook both write, so a reader must
+never see a half-written file. Atomic replace does not merge two writers'
+changes: each writer reads, updates, and writes the whole record, and the last
+rename wins. Who writes which field, and when, is the writers' contract.
+
+Stdlib only, so the hook can import it without the workspace's PyYAML.
+"""
+import json
+import os
+import re
+import tempfile
+from datetime import date as _date
+from datetime import datetime, timezone
+from pathlib import Path
+
+# .workspace/scripts/_runs_lib.py -> .workspace -> the workspace root.
+WORKSPACE_DIR = Path(__file__).resolve().parent.parent
+RUNS_DIR = WORKSPACE_DIR / "runs"
+
+STATUS_FILE = "status.json"
+SETTINGS_FILE = "settings.json"
+TURNS_DIR = "turns"
+
+SCHEMA_VERSION = 1
+
+# The run states. `001` reserves the names; the writers set them.
+#   running   a turn process is live.
+#   waiting   the last turn exited cleanly and the child is not done.
+#   finished  the last turn exited cleanly and the child reported `done`.
+#   stopped   the last turn exited non-zero, or left no JSON result.
+# The waiting/finished rule (plan decision 17) is the Stop hook's (`003`).
+RUNNING, WAITING, FINISHED, STOPPED = "running", "waiting", "finished", "stopped"
+STATES = (RUNNING, WAITING, FINISHED, STOPPED)
+
+# Every status.json field, in file order: (name, allowed types, nullable).
+# "Set" is when the plan says the field is written; it is documentation, not
+# enforced here.
+_STR, _INT = (str,), (int,)
+FIELDS = (
+    # name           types  nullable  set
+    ("schema",       _INT,  False),   # at launch: SCHEMA_VERSION
+    ("repo",         _STR,  False),   # at launch: target repo name in repos.yml
+    ("task",         _STR,  False),   # at launch: task ID in the repo's task system
+    ("title",        _STR,  False),   # at launch: the task title, once
+    ("worktree",     _STR,  False),   # at launch: absolute worktree path
+    ("branch",       _STR,  False),   # at launch: branch name
+    ("session_id",   _STR,  False),   # at launch, before turn 1: the --session-id UUID
+    ("name",         _STR,  False),   # at launch: child:<repo>:<task>, the -n value
+    ("state",        _STR,  False),   # every write: one of STATES
+    ("turn",         _INT,  False),   # every turn: number of the current or last turn
+    ("pid",          _INT,  True),    # turn start; null at exit
+    ("exit_code",    _INT,  True),    # turn exit; null while a turn runs
+    ("result_file",  _STR,  True),    # turn exit: turns/<n>.json of the last turn
+    ("started_at",   _STR,  False),   # at launch: ISO 8601
+    ("updated_at",   _STR,  False),   # every write: ISO 8601
+)
+FIELD_NAMES = tuple(f[0] for f in FIELDS)
+
+# Repo names and task IDs become one path component and one `-n` name segment.
+_PART_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+class RunStatusError(ValueError):
+    """A status.json that does not match the schema, or a bad run name part."""
+
+
+def now_iso():
+    """The current UTC time as ISO 8601, to the second."""
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _check_part(kind, value):
+    if not isinstance(value, str) or not _PART_RE.match(value):
+        raise RunStatusError(
+            f"invalid {kind} {value!r}: use letters, digits, '.', '_', '-', "
+            f"and start with a letter or digit"
+        )
+    return value
+
+
+def run_id(repo, task, day=None):
+    """`<YYYY-MM-DD>-<repo>-<task>`, the run directory's name.
+
+    The same shape as the leader's brief files (.workspace/leader/briefs/)."""
+    day = day or _date.today()
+    return f"{day.isoformat()}-{_check_part('repo', repo)}-{_check_part('task', task)}"
+
+
+def run_dir(rid, runs_dir=None):
+    """The run directory for run ID `rid`. Does not create it."""
+    if not isinstance(rid, str) or "/" in rid or rid.startswith(".") or not rid:
+        raise RunStatusError(f"invalid run ID {rid!r}")
+    return Path(runs_dir or RUNS_DIR) / rid
+
+
+def child_name(repo, task):
+    """`child:<repo>:<task>` — the `-n` value and the `claude agents` filter."""
+    return f"child:{_check_part('repo', repo)}:{_check_part('task', task)}"
+
+
+def result_file(turn):
+    """`turns/<n>.json`, relative to the run directory."""
+    return f"{TURNS_DIR}/{int(turn)}.json"
+
+
+def new_status(*, repo, task, title, worktree, branch, session_id, turn=1,
+               state=RUNNING, pid=None):
+    """A complete launch-time record. The launch writes it before turn 1 ends."""
+    t = now_iso()
+    return {
+        "schema": SCHEMA_VERSION,
+        "repo": repo,
+        "task": task,
+        "title": title,
+        "worktree": worktree,
+        "branch": branch,
+        "session_id": session_id,
+        "name": child_name(repo, task),
+        "state": state,
+        "turn": turn,
+        "pid": pid,
+        "exit_code": None,
+        "result_file": None,
+        "started_at": t,
+        "updated_at": t,
+    }
+
+
+def validate(status):
+    """Raise RunStatusError unless `status` has exactly the schema's fields."""
+    if not isinstance(status, dict):
+        raise RunStatusError(f"status must be a JSON object, got {type(status).__name__}")
+    missing = [n for n in FIELD_NAMES if n not in status]
+    extra = sorted(set(status) - set(FIELD_NAMES))
+    if missing or extra:
+        raise RunStatusError(f"status.json fields: missing {missing}, unknown {extra}")
+    for name, types, nullable in FIELDS:
+        v = status[name]
+        if v is None and nullable:
+            continue
+        # bool is an int subclass; a `true` turn number is a bug, not a 1.
+        if isinstance(v, bool) or not isinstance(v, types):
+            raise RunStatusError(f"status.json field {name!r} has bad value {v!r}")
+    if status["schema"] != SCHEMA_VERSION:
+        raise RunStatusError(
+            f"status.json schema {status['schema']} is not {SCHEMA_VERSION}"
+        )
+    if status["state"] not in STATES:
+        raise RunStatusError(
+            f"status.json state {status['state']!r} is not one of {', '.join(STATES)}"
+        )
+    return status
+
+
+def write_status(rdir, status):
+    """Validate, stamp `updated_at`, and write `<rdir>/status.json` atomically.
+
+    The temporary file is unique per writer and sits in the run directory, so
+    os.replace() stays on one filesystem and two writers never share a temp
+    file. Returns the path written."""
+    rdir = Path(rdir)
+    status = dict(status, updated_at=now_iso())
+    validate(status)
+    rdir.mkdir(parents=True, exist_ok=True)
+    body = json.dumps({n: status[n] for n in FIELD_NAMES}, indent=2) + "\n"
+    fd, tmp = tempfile.mkstemp(dir=rdir, prefix=".status.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as fh:
+            fh.write(body)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, rdir / STATUS_FILE)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        raise
+    return rdir / STATUS_FILE
+
+
+def read_status(rdir):
+    """Read and validate `<rdir>/status.json`. Raises RunStatusError if invalid."""
+    p = Path(rdir) / STATUS_FILE
+    try:
+        data = json.loads(p.read_text())
+    except json.JSONDecodeError as e:
+        raise RunStatusError(f"{p}: not valid JSON: {e}") from None
+    return validate(data)
