@@ -142,6 +142,7 @@ In order. Acceptance is one line each until these are extracted into files.
 | 31 | the workspace marker is an external contract — [`31`](31-marker-is-an-external-contract.md) | **done 11-12** — DESIGN.md §7.2 names the `dotfiles` dependency; no code change |
 | 32 | a child session must not load the instruction files above it — [`32`](32-child-sessions-skip-parent-instructions.md) | **filed 11-17** — **driven by [`dispatch`](../dispatch/PLAN.md) from 2026-11-17**. The repo verbs write the excludes into each child's untracked settings, and the generator writes leader-side excludes into the workspace root's; leader launches are `dispatch` `002` and `proposals` `004` |
 | 33 | register a repo without injecting the commit kernel — [`33`](33-register-without-the-kernel.md) | **built 11-26, awaiting review** — 430 assertions; `inject_kernel: false`, `add-repo --no-kernel`, `make kernel-opt-out/kernel-opt-in` |
+| 34 | nothing tells the leader that the triage inbox has a new item — [`34`](34-triage-inbox-is-invisible.md) | **filed 11-28** — owner's design: `make triage`, a managed `CLAUDE.md` instruction, the rollup reports new items, roll-out via `update.sh`. Ten open questions, starting with what "new" means |
 | 10 | track incomplete routine registration; make `add-repo` idempotent | **done**, dogfooded into `dev-workspace` |
 | 05 | create the `/schedule` routine, add every repo to `sources` | **done** for the current roster |
 | 06 | run a full day: routine writes, `make pull` lands it | **done** — passed first try |
