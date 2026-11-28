@@ -319,6 +319,14 @@ test_claude_md() {
     'Name the repo before you touch it' "$d/CLAUDE.md"
   assert_grep "...with the tag format spelled out" \
     '\[<workspace>/<repo>\]' "$d/CLAUDE.md"
+  # The reply-format rule (dogfood 36) applies to every reply, so it is kernel too.
+  assert_grep "block carries the reply-format rule" \
+    '\*\*Reply format\.\*\*' "$d/CLAUDE.md"
+  assert_grep "...with the topic-label form" \
+    'dispatch-1' "$d/CLAUDE.md"
+  # The cross-repo rationale moved to the guide; the kernel points at it.
+  assert_grep "guide explains cross-repo tagging" \
+    '^## 9\. Working across repos$' "$d/.workspace/status-guide.md"
 
   # replace — a stale block is swapped, surrounding text preserved
   d="$SANDBOX/ws-claude-replace"; rm -rf "$d"; mkdir -p "$d"

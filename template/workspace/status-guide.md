@@ -438,3 +438,22 @@ no retrospective git summary.
 Plans live in the workspace rather than in the child repos because they are
 *per-developer intent*: each developer's own workspace holds their own plans, so
 two developers never collide over one shared plan file.
+
+## 9. Working across repos
+
+The `CLAUDE.md` kernel holds the rule: announce any command or file change
+outside the session's root first, tagged `[<workspace>/<repo>]`. Use the same
+tag on the result and on any question you stop to ask. This section says why.
+
+- **The status line names the session root.** It does not move when you `cd`.
+  A session rooted in one repo can spend an hour committing to another, and the
+  screen still names the first.
+- **Prompts can cover the status line.** An interactive prompt can hide that
+  line entirely. At the moment someone is choosing, the only statement of
+  *where* is the one you wrote.
+- **An untagged cross-repo write looks local.** The reader cannot tell it from
+  a write to the session's own repo. It is also the write they most want to
+  challenge.
+
+Put the tag in the message, not only in the command. A reader skims the
+message; the path inside a command is easy to miss.
