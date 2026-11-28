@@ -209,6 +209,88 @@ or answer it directly. The leader then does not relay every question.
    (decisions 2 and 8), the task ID wired into the run, and the report block
    the leader reads back. List anything else found.
 
+**Results** (2.1.332, 2026-11-28, run by child session
+`child:create-git-workspace:dispatch-009`). Tests 1 and 4 ran `--bg` in this
+repo's folder, which was already trusted. The `-p` runs and test 2 used a
+throwaway `/tmp` fixture: a parent `CLAUDE.md` with one marker phrase and a
+child `CLAUDE.md` with another. All test sessions were stopped and removed.
+
+1. **Pass.** `--bg` takes `--settings` with `claudeMdExcludes` and
+   `--permission-mode auto` together. The excluded `dev-workspace/CLAUDE.md`
+   did not load. The control parent `cornjacket/CLAUDE.md` and the repo's own
+   file loaded. The transcript records `"permissionMode":"auto"`.
+   `claude --bg -n d009:t1 --settings '{"claudeMdExcludes":["<dev-workspace>/CLAUDE.md"]}' --permission-mode auto "<list CLAUDE.md headings, no tools>"`
+2. **Still refuses.** In a new `/tmp` folder: "Workspace not trusted. Run
+   `claude` in <path> once and accept the trust prompt, then retry." (exit 1).
+   The trust prompt was not accepted. A real worktree was not tried (out of
+   bounds for this test). The cost behind decision 13 stands.
+   `cd <new tmp dir> && claude --bg -n d009:t1 --settings <file> --permission-mode auto "<prompt>"`
+3. **The transcript.** `claude logs <id>` prints raw terminal output (escape
+   codes and spinner frames), so a script cannot use it. The reply is in
+   `~/.claude/projects/<encoded-cwd>/<sessionId>.jsonl`: the last `assistant`
+   entry's `text` content. `claude agents --json` gives the full `sessionId`.
+   No CLI command returns the reply as clean text.
+4. **Background sessions: yes. `-p` runs: only while running.**
+   - A `--bg` entry has `kind: background`, an `id` and a `state` field.
+     `state` is `working`, then `done` after a normal end. A pending
+     `AskUserQuestion` shows `status: waiting`, `state: blocked`. A question
+     asked in plain text at the end of a turn shows `status: idle`,
+     `state: blocked`. So `state` tells "waiting on a question" from "finished",
+     and `status` alone does not.
+   - A background `claude -p -n d009:p` run is listed while it runs, as
+     `kind: interactive`, `status: busy`, with no `id` and no `state`. Once the
+     process exits it is gone, even with `--all`. This settles the conflict:
+     the 2026-11-26 finding holds for a running `-p`, and the CLI facts table
+     holds after exit.
+   - Polled with `claude agents --json --all`, filtered on `name`.
+5. **What `dispatch` still adds.** The three listed items, plus:
+   - Per-folder trust for any new worktree, if `--bg` is used (test 2).
+   - A clean way to read the final reply. With `-p` it is the
+     `--output-format json` `result`. With `--bg` it means parsing the
+     transcript (test 3).
+   - Status after a `-p` run exits. `claude agents` forgets it, so the exit
+     code and the JSON result must be kept, for example in the run directory.
+   - The run's `--settings` file on every resume (decision 12; unchanged).
+
+**Also found** (asked by open questions 10 and 11, cheap to check in the same
+fixture):
+
+- `claude -p --session-id <uuid> --output-format json` uses the chosen ID. The
+  JSON `session_id` and the `claude agents` entry both show it.
+- A `Stop` hook from `--settings` fires under `-p` and again under `-p -r`
+  (one line per run in the hook's log file).
+- A background `-p` with no stdin waits 3 s and warns. Launch it with
+  `< /dev/null`.
+
+**Recommendation — awaiting the owner's decision.** Combine: keep decision 13
+for the launch, and add `claude agents` as a live view.
+
+- Keep `-p` to start and `-p -r` to reply. `--bg` still needs trust in every
+  new worktree (test 2), and no option to remove that is any better than in
+  open question 8.
+- `-p` gives what `--bg` does not: a chosen session ID, a clean JSON result,
+  and a `Stop` hook that fires on each turn.
+- Use `claude agents --json` (filtered on the `-n child:<repo>:<task>` name)
+  only to show "running now" and the PID. It cannot be the record, because the
+  entry disappears on exit.
+- The cost of decision 13 stays: no `attach`, and no `state` field under
+  `-p`. "Waiting" against "done" must still come from the run's own result
+  (open question 5).
+- Revisit `--bg` if Claude Code adds a way to trust a folder from the CLI.
+
+**Proposed updates to open questions** (not applied; the owner decides first):
+
+- **5:** Partly answered. Under `--bg`, `state` (`blocked` / `done`) answers it.
+  Under `-p` there is no `state`, and the process exits either way, so the
+  question stays open for decision 13.
+- **9:** Answered in part. `claude agents --json` lists a running `-p` run by
+  name, with PID and session ID. After exit, the leader needs the exit code and
+  the `--output-format json` result.
+- **10:** The `Stop` hook fires under `-p` and `-p -r`. Process exit also marks
+  the end of each turn, so `003` may shrink. The hook-merge question stays.
+- **11:** Answered. `-p --session-id <uuid>` works, and `--output-format json`
+  reports the same `session_id`.
+
 **Done when.** The user has a recorded decision: keep decision 13, replace it,
 or combine the two (for example `-p` to start, `claude agents` for status). The
 answer is written into **Decisions**, and open questions 5, 9, 10 and 11 are
