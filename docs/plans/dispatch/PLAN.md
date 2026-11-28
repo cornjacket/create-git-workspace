@@ -51,8 +51,8 @@ Never append a new dated entry; overwrite._
 - **current task** — none in flight. Effort promoted to active on 2026-11-12 and
   `dogfood` `12` and `25` pulled in; `32` pulled in on 2026-11-17. No work
   started yet.
-- **next concrete step** — **`009`** first (filed 2026-11-27): settle whether
-  `claude --bg` and `claude agents` already do part of work start. Then
+- **next concrete step** — `009` is done (decision 14, 2026-11-28). Revise
+  `001`-`004` to match it, as a separate step. Then
   **`dogfood` `12`**, its "Full (deferred)" acceptance
   block. The design is already decided there as option (a) scoped; do not
   re-derive it. Settle open question 1 first — it is now a scope question inside
@@ -129,13 +129,13 @@ work-start worktree is that field made real.
 
 In build order.
 
-`009` comes first. It is a question, and its answer can change `001`-`004`, so
-settle it before more is built. The three pulled-in tasks follow. Their
+`009` is done (decision 14). Its answer changes `001`-`004`; revising them is
+a separate step, not yet done. The three pulled-in tasks follow. Their
 canonical status lives in their own files, not here.
 
 | # | Task | Status |
 |---|---|---|
-| 009 | question: do Claude Code's built-in background sessions already do part of work start? | todo |
+| 009 | question: do Claude Code's built-in background sessions already do part of work start? | done — decision 14 |
 | 010 | need: a cap on how many child sessions the leader runs at once — place in build order not yet decided | todo |
 | 011 | need: a periodic, read-only status dashboard for the leader and its children — depends on `009`; place in build order not yet decided | todo |
 | `dogfood` [`12`](../dogfood/12-worktree-membership.md) | the worktree lifecycle verb — see `12`'s "Full (deferred)" block | see `12` |
@@ -262,7 +262,10 @@ fixture):
 - A background `-p` with no stdin waits 3 s and warns. Launch it with
   `< /dev/null`.
 
-**Recommendation — awaiting the owner's decision.** Combine: keep decision 13
+**Decided 2026-11-28 by the owner: combine** — see decision 14. The
+recommendation below was accepted as written.
+
+**Recommendation.** Combine: keep decision 13
 for the launch, and add `claude agents` as a live view.
 
 - Keep `-p` to start and `-p -r` to reply. `--bg` still needs trust in every
@@ -278,7 +281,7 @@ for the launch, and add `claude agents` as a live view.
   (open question 5).
 - Revisit `--bg` if Claude Code adds a way to trust a folder from the CLI.
 
-**Proposed updates to open questions** (not applied; the owner decides first):
+**Proposed updates to open questions** (applied 2026-11-28 with decision 14):
 
 - **5:** Partly answered. Under `--bg`, `state` (`blocked` / `done`) answers it.
   Under `-p` there is no `state`, and the process exits either way, so the
@@ -443,6 +446,8 @@ is filed as its own tasks or folded into `001`-`004`, building only what `009`
 shows Claude Code does not already give.
 
 **Out:** no code and no design decisions in this task.
+
+_`001`-`004` predate decision 14. Revise them to match it as a separate step._
 
 ### 001 — the run directory
 
@@ -624,6 +629,18 @@ Settled by the user on 2026-10-22 unless marked. One line each.
     which conflict with decision 8 and `12`'s short-lived worktree; (d) writing
     `hasTrustDialogAccepted` into `~/.claude.json`, which is undocumented,
     bypasses a safety prompt, and races with running sessions.
+    *Refined by decision 14 on 2026-11-28: `claude agents` returns as a live
+    view only. The launch is unchanged.*
+14. **Combine: `claude -p` starts work, `claude agents` is a live view only**
+    (owner, 2026-11-28; task `009`, test results in commit `b48937f`). Refines
+    decision 13; its launch and reply channel stand. The leader reads
+    `claude agents --json`, filtered on the `-n child:<repo>:<task>` name, to
+    show "running now" and the PID. It is never the record: a `-p` entry
+    disappears when the process exits (`009` test 4). The run directory keeps
+    the exit code and the `--output-format json` result. **Rejected:** `--bg`
+    for work start. It still refuses an untrusted folder (`009` test 2), and a
+    trust prompt in every new worktree is not viable. Revisit if Claude Code
+    adds a CLI way to trust a folder.
 
 ## Open questions
 
@@ -658,6 +675,10 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
    including when it stops to ask. `status.json` needs a way to tell "waiting"
    from "done". Under decision 13 the same question applies to a `-p` process
    that exits: it exits both when it finishes and when it stops to ask.
+   **Partly answered** (`009`, 2.1.332): under `--bg`, the `claude agents`
+   `state` field (`blocked` / `done`) answers it. Under `-p` there is no
+   `state`, and the process exits either way. Still open for work start, which
+   uses `-p` (decisions 13 and 14).
 6. **How long does the run directory live?** Delete it with the worktree, or
    keep logs for debugging until the user clears them.
 7. **Does `claudeMdExcludes` through `--settings` hold for `--bg` and for
@@ -696,13 +717,24 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
 9. **How does the leader know a background `-p` run's state?** No
    `claude agents` lists it (decision 13). Candidates include the process ID,
    its exit status, and output redirected into the run directory. Not decided.
-   Feeds `001`'s `status.json` and `004`'s `make runs`.
+   Feeds `001`'s `status.json` and `004`'s `make runs`. **Answered in part**
+   (`009`, 2.1.332): the premise was wrong while the run is live.
+   `claude agents --json` lists a running `-p` run by name, with PID and
+   session ID (decision 14). After exit, the leader needs the exit code and
+   the `--output-format json` result.
 10. **Does `003`'s `Stop` hook fit a `-p` run?** Unchecked: whether a `Stop`
     hook from `--settings` fires under `-p` and under `-p -r`. If process exit
     already marks the end of each turn, `003` may shrink or go. Not decided.
+    **Fact answered** (`009`, 2.1.332): a `Stop` hook from `--settings` fires
+    under `-p` and under `-p -r`. Process exit also marks the end of each
+    turn, so `003` may shrink. Still open: whether `--settings` hooks merge
+    with the child's own hooks.
 11. **How does a `-p` launch yield its session ID?** Candidates: `-p` with
     `--session-id <uuid>` chosen by the leader (refused only by `--bg` so far),
     or the ID read from `--output-format json`. Unchecked on 2.1.327.
+    **Answered** (`009`, 2.1.332): `-p --session-id <uuid>` works, and
+    `--output-format json` reports the same `session_id`. Move to
+    **Decisions** when `002` is revised.
 12. **What if a reply arrives while the session still runs?** Two `-p -r`
     processes on one session at once, or a reply racing the first run, are
     untested. The leader may need to serialize resumes per run.
@@ -718,7 +750,7 @@ depends on it.
 | `-p` | One prompt, runs to the end of the turn, exits. Work start runs it in the background (decision 13); needs no trust |
 | `-p -r <id>` | Resume a session non-interactively. Carries each reply. Must pass the same `--settings` again |
 | `--bg` | Detached interactive session; prints its id. **Not used by work start** (decision 13): it needs per-folder trust |
-| `claude agents`, `attach`, `logs`, `stop` | List, join, read, and stop `--bg` sessions. Do not see a `-p` run |
+| `claude agents`, `attach`, `logs`, `stop` | List, join, read, and stop `--bg` sessions. `claude agents` lists a `-p` run only while it runs (`009`, 2.1.332); work start uses it as a live view (decision 14) |
 | `--resume <id>` | Re-enter a session. Must pass the same `--settings` again |
 | `--settings <file-or-json>` | Inject the `Stop` hook and `claudeMdExcludes` |
 | `--add-dir <dir>` | Give the child access to the run directory |
@@ -785,10 +817,11 @@ Full list in [`dogfood` `32`](../dogfood/32-child-sessions-skip-parent-instructi
 
 **Not yet checked:**
 
-- Whether a `Stop` hook from `--settings` fires under `-p` and `-p -r`.
-  Decides open question 10.
-- Whether `-p` accepts `--session-id`, or what `--output-format json` reports.
-  Decides open question 11.
+- ~~Whether a `Stop` hook from `--settings` fires under `-p` and `-p -r`.~~
+  It does (`009`). See open question 10.
+- ~~Whether `-p` accepts `--session-id`, or what `--output-format json`
+  reports.~~ It does, and the JSON reports the same ID (`009`). See open
+  question 11.
 - `attach`, and what a `--bg` session does after it finishes: moot for work
   start since decision 13.
 - Whether hooks from `--settings` merge with the child's own hooks or replace
