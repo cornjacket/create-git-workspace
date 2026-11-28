@@ -51,14 +51,15 @@ Never append a new dated entry; overwrite._
 - **current task** — none in flight. Effort promoted to active on 2026-11-12 and
   `dogfood` `12` and `25` pulled in; `32` pulled in on 2026-11-17. No work
   started yet.
-- **next concrete step** — `009` is done (decision 14, 2026-11-28). Revise
-  `001`-`004` to match it, as a separate step. Then
-  **`dogfood` `12`**, its "Full (deferred)" acceptance
-  block. The design is already decided there as option (a) scoped; do not
-  re-derive it. Settle open question 1 first — it is now a scope question inside
-  `12`, not an ownership question. Read `25` phase 1 alongside it.
+- **next concrete step** — **build `001`**: the run directory and its
+  `status.json` schema. No open question gates it. `001`-`004` were revised to
+  match decision 14 on 2026-11-28. Before `002`-`004`, the owner should
+  confirm the `stopped` meaning (`001`) and settle open question 5; `003` also
+  needs the hook-merge check. `002` step 1 waits on **`dogfood` `12`** and open
+  question 1. `12`'s design is already decided there as option (a) scoped; do
+  not re-derive it. Read `25` phase 1 alongside it.
 - **files mid-edit** — none.
-- **uncommitted / unpushed** — none as of 2026-11-12.
+- **uncommitted / unpushed** — none as of 2026-11-28 (not pushed).
 - **open questions** — see **Open questions**. Question 1 no longer gates the
   effort's *start*; it gates `12`'s shape. Decision 9 records what the promotion
   settled.
@@ -129,22 +130,23 @@ work-start worktree is that field made real.
 
 In build order.
 
-`009` is done (decision 14). Its answer changes `001`-`004`; revising them is
-a separate step, not yet done. The three pulled-in tasks follow. Their
+`009` is done (decision 14), and `001`-`004` were revised to match it on
+2026-11-28. `001` is next. It needs no pulled-in task. The three pulled-in
+tasks gate `002` (`12`, `32`) and `005` (`12`, `25`). Their
 canonical status lives in their own files, not here.
 
 | # | Task | Status |
 |---|---|---|
 | 009 | question: do Claude Code's built-in background sessions already do part of work start? | done — decision 14 |
-| 010 | need: a cap on how many child sessions the leader runs at once — place in build order not yet decided | todo |
-| 011 | need: a periodic, read-only status dashboard for the leader and its children — depends on `009`; place in build order not yet decided | todo |
+| 010 | need: a cap on how many child sessions the leader runs at once — place in build order not yet decided; decision 14 does not settle it | todo |
+| 011 | need: a periodic, read-only status dashboard for the leader and its children — `009` dependency met; reuses `004`'s reader; place in build order not yet decided | todo |
 | `dogfood` [`12`](../dogfood/12-worktree-membership.md) | the worktree lifecycle verb — see `12`'s "Full (deferred)" block | see `12` |
 | `dogfood` [`25`](../dogfood/25-worktree-divergence-is-invisible-debt.md) | divergence measurement, phase 1 only | see `25` |
 | `dogfood` [`32`](../dogfood/32-child-sessions-skip-parent-instructions.md) | child sessions skip the instruction files above them: the lister, and the untracked settings for user-opened tabs | see `32` |
-| 001 | the run directory and its `status.json` schema | todo |
-| 002 | the launch: worktree, background `claude -p`, run directory, session ID | todo |
-| 003 | the `Stop` hook that writes `status.json` | todo |
-| 004 | status, questions, and replies | todo |
+| 001 | the run directory and its `status.json` schema — **next**; not gated | todo |
+| 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — step 1 gated by open question 1 | todo |
+| 003 | the `Stop` hook that writes `status.json` — gated by the hook-merge check and open question 5 | todo |
+| 004 | status, questions, and replies: `status.json` as the record, `claude agents` as the live view | todo |
 | 005 | end of run: branch for review, worktree removal after merge | todo |
 | 006 | the leader skill gains work start | todo |
 | 007 | acceptance tests | todo |
@@ -299,7 +301,7 @@ for the launch, and add `claude agents` as a live view.
 or combine the two (for example `-p` to start, `claude agents` for status). The
 answer is written into **Decisions**, and open questions 5, 9, 10 and 11 are
 updated where it answers them. `001`-`004` are revised to match, as a separate
-step.
+step (done 2026-11-28).
 
 **Out:** no code in this task.
 
@@ -448,92 +450,233 @@ shows Claude Code does not already give.
 
 **Out:** no code and no design decisions in this task.
 
-_`001`-`004` predate decision 14. Revise them to match it as a separate step._
+_`001`-`004` were revised on 2026-11-28 to match decision 14 and the `009`
+results. They replace the interim leader procedure
+(`dev-workspace/.workspace/leader/procedure.md`, "Start a child" and "Resume a
+child")._
 
-### 001 — the run directory
+**How the four fit together under decision 14:**
 
-One directory per run, on the workspace side, for example
-`.workspace/runs/<date>-<slug>/`. It holds `status.json`, questions, replies,
-and logs. It is **runtime** in the `DESIGN.md` §7.3 split: untracked, never
-committed, never overwritten by `update.sh`.
+- One **turn** is one `claude -p` process: the launch is turn 1, each reply is
+  the next turn (`claude -p -r`).
+- One **turn script** runs every turn. It writes `status.json` before the
+  process starts and again after it exits. The exit record is the part that
+  `claude agents` cannot keep (`009` test 4).
+- `claude agents --json` is a **live view only** (decision 14). `004` reads it
+  to show "running now" and the PID. No field of `status.json` comes only from
+  it.
 
-`status.json` records at least: the target repo, the task ID, the worktree path
-and branch, the session ID, the state (`running`, `stopped`, `waiting`,
-`finished`), and the time of the last update.
+| | Today (interim procedure) | After `001`-`004` |
+|---|---|---|
+| Rooted in | the child's main checkout | a registered worktree (`12`'s verb) |
+| Excludes | two hardcoded paths, inline JSON | `32`'s lister, at launch, into the run's settings file (decision 12) |
+| Session ID | read back from the JSON result | chosen by the leader, `--session-id` (decision 15) |
+| Output | read once by the leader, not kept | kept per turn in the run directory |
+| State after exit | none — `claude agents` drops the run | `status.json`: exit code, result file, state |
+| Reply | `claude -p -r` typed by the leader | the same turn script, the same settings file |
 
-Acceptance: the wrapper's `.gitignore` keeps the run directory out of the index;
-`guard.sh` still passes; the schema is written down once.
+### 001 — the run directory and its `status.json` schema
+
+One directory per run, at `.workspace/runs/<YYYY-MM-DD>-<repo>-<task>/`. The
+name follows the brief files (`.workspace/leader/briefs/`). The directory is
+**machine-local**: untracked, never committed, never touched by `setup.sh` or
+`update.sh`. It is like `.workspace/state/routine-check.json`, not like the
+committed **runtime** class in `DESIGN.md` §7.3. `008` adds the row to §7.3.
+
+The template `.gitignore` un-ignores `.workspace/`, so `001` must re-ignore
+`/.workspace/runs/` after the `!` lines.
+
+Contents:
+
+| File | Written by | Holds |
+|---|---|---|
+| `status.json` | turn script (`002`), `Stop` hook (`003`) | the record — schema below |
+| `settings.json` | launch (`002`) | the `--settings` file: the `Stop` hook and `claudeMdExcludes`. Every turn passes it (decision 12) |
+| `turns/<n>.prompt.md` | launch, reply (`004`) | the prompt for turn `n`: the brief for turn 1, a reply after that |
+| `turns/<n>.json` | turn script | stdout of `claude -p --output-format json` for turn `n` |
+| `turns/<n>.stderr` | turn script | stderr of turn `n` |
+
+`status.json` fields:
+
+| Field | Set | Meaning |
+|---|---|---|
+| `schema` | at launch | schema version, `1` |
+| `repo`, `task` | at launch | target repo name in `repos.yml`, task ID in its task system |
+| `title` | at launch | the task title, once (`011` gap 3) |
+| `worktree`, `branch` | at launch | absolute worktree path, branch name |
+| `session_id` | at launch, before turn 1 | the UUID passed to `--session-id` (decision 15) |
+| `name` | at launch | `child:<repo>:<task>`, the `-n` value and the `claude agents` filter |
+| `state` | every write | `running`, `waiting`, `finished`, or `stopped` (`011` gap 1) |
+| `turn` | every turn | number of the current or last turn |
+| `pid` | turn start; `null` at exit | PID of the live `claude -p` process |
+| `exit_code` | turn exit | exit code of the last turn; `null` while it runs |
+| `result_file` | turn exit | `turns/<n>.json` of the last turn |
+| `started_at`, `updated_at` | at launch; every write | ISO 8601 times |
+
+States:
+
+- `running` — a turn process is live.
+- `stopped` — the last turn exited non-zero, or left no JSON result.
+  **Proposed meaning; the owner has not confirmed it.**
+- `waiting` and `finished` — the last turn exited cleanly. Which of the two is
+  open question 5. `001` only reserves the names. The rule is `003`'s.
+
+Every write is atomic (write a temporary file, then rename), because the turn
+script and the hook both write.
+
+**Done when:**
+
+1. In a fixture workspace made by `setup.sh`, `git check-ignore -q
+   .workspace/runs/x/status.json` succeeds and `guard.sh` passes.
+2. `update.sh` over a workspace that has a run directory leaves every file in
+   it unchanged, and the wrapper diff is zero lines.
+3. A test creates a run directory and writes a `status.json` for an exited turn
+   with `claude` absent from `PATH`. Reading it back gives every field above.
+   This proves the record does not depend on `claude agents`.
+4. The schema is written in one place, and `002`-`004` cite it.
+
+Not gated by any open question. Open question 6 (how long a run directory
+lives) belongs to `005`.
 
 ### 002 — the launch
 
-The leader, given a target repo and a task ID:
+Given a target repo and a task ID, the leader:
 
-1. Creates a worktree for a new branch through `12`'s verb, so it is registered
-   in `repos.yml`.
-2. Creates the run directory.
-3. Starts `claude -p` in the background (decision 13) with the worktree as
-   working directory, `--add-dir <run directory>`, and `--settings <file>`
-   carrying the `Stop` hook and `claudeMdExcludes` (decision 10). The excludes come from the lister in
-   [`dogfood` `32`](../dogfood/32-child-sessions-skip-parent-instructions.md):
-   every `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/*.md` between the
-   worktree and `/`, minus the `keep` list. No hardcoded paths. The leader
-   keeps this settings file in the run directory, because **every resume must
-   pass it again**. A resume without `--settings` loads the excluded files.
-   A worktree session also applies the main checkout's untracked
-   `settings.local.json` (`dogfood` `32` fact 13). The launch does not rely
-   on that file.
-4. Records the session ID, so that every reply can resume the session. How
-   a `-p` launch yields its ID is open question 11. (Decision 6 covered `--bg`,
-   which work start no longer uses.)
-5. Passes the first prompt as the `-p` prompt.
-6. Answers each question from the child with `claude -p -r <id>` in the same
-   worktree, passing the **same** `--settings` file.
+1. Creates a worktree on a new branch through `12`'s verb, so `repos.yml`
+   registers it (decisions 2 and 8).
+2. Creates the run directory (`001`) and writes `turns/1.prompt.md`.
+3. Runs `32`'s lister and writes `settings.json`: the `Stop` hook (`003`) and
+   `claudeMdExcludes` (decisions 10 and 12). The lister lists every
+   `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/*.md` between the
+   worktree and `/`, minus the `keep` list. No hardcoded paths. A worktree
+   session also applies the main checkout's untracked `settings.local.json`
+   (`dogfood` `32` fact 13); the launch does not rely on that file.
+4. Makes a UUID and writes it into `status.json` as `session_id`, before the
+   process starts (decision 15).
+5. Starts turn 1 in the background through the turn script, and returns at
+   once:
 
-**What `-p` costs** (decision 13): the user cannot attach to a running work
-session. `claude agents`, `attach` and `logs` do not see it. The user follows
-a run through the leader, the run directory, and the session transcript.
+   ```sh
+   cd <worktree> && claude -p \
+     --session-id <uuid> -n child:<repo>:<task> \
+     --permission-mode auto --output-format json \
+     --settings <run>/settings.json --add-dir <run> \
+     "$(cat <run>/turns/1.prompt.md)" \
+     < /dev/null > <run>/turns/1.json 2> <run>/turns/1.stderr
+   ```
 
-The child session loads the worktree's `CLAUDE.md`, settings, hooks, and
-skills, which is why work start uses a session in the target and not a leader
-subagent. **It also loads every instruction file above the worktree** —
-the wrapper's `CLAUDE.md` and any umbrella above it — unless the launch
+   - `--permission-mode auto`: decision 7.
+   - `--add-dir <run>`: decision 4.
+   - `< /dev/null`: a background `-p` with no stdin waits 3 s and warns (`009`).
+   - The turn script writes `running` and the PID before this command, and
+     `exit_code`, `result_file` and `pid: null` after it. It sets `stopped` on
+     a non-zero exit or an empty result. Other states after a clean exit are
+     `003`'s.
+   - The process must outlive the leader's shell command, for example with
+     `nohup`. Check this on the installed version.
+
+`004` runs every later turn through the same turn script, with
+`claude -p -r <session_id>` and the same `settings.json`.
+
+**What `-p` costs** (decisions 13 and 14): the user cannot `attach` to a work
+session, and `claude logs` does not apply. `claude agents --json` lists the run
+only while a turn runs. The user follows a run through the leader, the run
+directory, and the session transcript at
+`~/.claude/projects/<encoded-cwd>/<session_id>.jsonl`.
+
+The child loads the worktree's `CLAUDE.md`, settings, hooks, and skills. That is
+why work start uses a session in the target and not a leader subagent. **It
+also loads every instruction file above the worktree** unless the launch
 excludes them. Claude Code walks up to `/` and does not stop at a git root
 (found 2026-11-17; see the CLI facts).
 
-Acceptance: the worktree is registered; the background `claude -p` runs with
-no trust prompt in a new worktree; `status.json` names the session ID; the
-child received its prompt; a reply through `claude -p -r <id>` reaches the same
-session with the same `--settings`; the child session contains no text from
-any parent instruction file (marker-phrase test, as in `dogfood` `32`), on the
-first launch and after a resume.
+**Gated by** open question 1 (`12`'s verb shape) for step 1. Steps 2-5 can be
+built and tested against a hand-made worktree first.
+
+**Done when:**
+
+1. After launch, `repos.yml` lists the new worktree.
+2. Turn 1 starts in the new worktree with no trust prompt.
+3. `status.json` holds the chosen `session_id` before turn 1 ends, and the
+   JSON result's `session_id` is the same value.
+4. While turn 1 runs, `claude agents --json` shows an entry named
+   `child:<repo>:<task>` with that session ID.
+5. After turn 1 exits, `claude agents --json --all` no longer shows it, and
+   `status.json` still holds `exit_code`, `result_file` and a state.
+6. A turn killed with `kill` leaves `state: stopped`.
+7. The marker-phrase test (as in `dogfood` `32`) finds no text from a parent
+   instruction file in the child, at launch and after one resume.
+8. The leader's command returns before turn 1 ends.
 
 ### 003 — the `Stop` hook
 
-Injected with `--settings` at launch. Each time the child session stops, the
-hook writes `status.json` in the run directory. No child repo changes.
+Injected through the run's `settings.json`. It fires at the end of each turn,
+under `-p` and under `-p -r` (`009`). It writes `status.json` in the run
+directory. No child repo changes (decision 4).
 
-Work start now runs `claude -p` (decision 13), which ends its process when a
-turn ends. Whether a `Stop` hook fires under `-p`, and whether `003` is still
-needed when process exit marks the end of a turn, is open question 10.
+The turn script (`002`) already records each exit, and the hook cannot: it
+fires before the process exits, and not at all on a crash. So the hook's job is
+narrower than first planned:
 
-Depends on an unchecked fact: whether hooks from `--settings` merge with the
-child's own hooks or replace them. If they replace them, injecting this hook
-disables the child's hooks, which is not acceptable — find another channel.
+- It marks the turn end with the hook input it receives (session ID,
+  transcript path) and sets `updated_at`.
+- It sets `waiting` or `finished` by the rule open question 5 settles. Until
+  then it does not set either state.
 
-Acceptance: a child session that stops updates `status.json`; the child's own
-hooks still run.
+Whether the turn script alone could do this, so that `003` goes, is still open
+question 10. Decision 4 names a `Stop` hook as the status channel, so `003`
+stays until the owner changes that.
+
+**Gated by** the merge question: do hooks from `--settings` merge with the
+child's own hooks, or replace them? If they replace them, injecting this hook
+disables the child's hooks. That is not acceptable — find another channel.
+Check this first.
+
+**Done when:**
+
+1. A child with its own `Stop` hook, launched with the run's `settings.json`,
+   runs both hooks on turn 1 and on a `-p -r` turn.
+2. After each turn, `status.json` shows the hook's `updated_at` for that turn.
+3. With open question 5 settled, a turn that ends on a question gives
+   `waiting`, and a turn that ends the task gives `finished`.
+4. Running the hook script directly with a sample hook input writes a valid
+   `status.json` (this is the `007` stub case).
 
 ### 004 — status, questions, and replies
 
-Leader verbs, for example `make runs` and `make run-status RUN=<slug>`. A run
-whose child is waiting on a question surfaces the question; the leader relays it
-to the user and delivers the reply.
+Leader verbs, for example `make runs`, `make run-status RUN=<id>` and
+`make run-reply RUN=<id>`.
 
-The reply channel is `claude -p -r <id>` with the run's `--settings` file
-(decision 13; question 4 is answered).
+- **Record:** every run directory's `status.json`. Runs whose process has
+  exited are listed too.
+- **Live view:** `claude agents --json`, filtered on each run's `name`. It adds
+  "running now" and the PID (decision 14). If `status.json` says `running` but
+  no live entry and no live PID exists, the reader shows that mismatch. It does
+  not rewrite the file.
+- **Question:** the `result` text of the last turn's JSON file. A `waiting`
+  run shows it.
+- **Reply:** `make run-reply` writes `turns/<n+1>.prompt.md` and runs turn
+  `n+1` through the turn script: `claude -p -r <session_id>` in the same
+  worktree, with the same `settings.json` (decision 13). It refuses while the
+  run is `running`, so two turns never run on one session at once (open
+  question 12).
 
-Acceptance: the leader lists every run with its state; a waiting run shows its
-question; a reply reaches the child.
+`011`'s proposed dashboard is this reader on an interval. Build the reader so
+`011` can reuse it as is.
+
+**Done when:**
+
+1. `make runs` lists every run with its state, including a run whose process
+   has exited and is gone from `claude agents`.
+2. A running run shows its PID from the live view.
+3. A `waiting` run shows the last turn's question text.
+4. `make run-reply` resumes the same session: the new turn's JSON
+   `session_id` equals `status.json`'s, and the new turn passed the same
+   `settings.json`.
+5. `make run-reply` on a `running` run exits non-zero and starts nothing.
+6. A run left `running` with a dead PID is shown as a mismatch.
+
+**Gated by** open question 5 for item 3 only. The rest can be built first.
 
 ### 005 — end of run
 
@@ -692,7 +835,7 @@ Settled by the user on 2026-10-22 unless marked. One line each.
    get is open question 2.
 6. **The session ID is recorded from `--bg`'s output, not chosen.**
    *Overtaken by decision 13 on 2026-11-17: work start no longer uses `--bg`.
-   How a `-p` launch yields its ID is open question 11.* Found at
+   A `-p` launch chooses its ID: decision 15.* Found at
    launch on 2.1.308: `--bg` ignores `--session-id` ("--bg manages the session
    id"). Replaces the proposal's plan to start each session with
    `--session-id <uuid>`.
@@ -751,6 +894,11 @@ Settled by the user on 2026-10-22 unless marked. One line each.
     for work start. It still refuses an untrusted folder (`009` test 2), and a
     trust prompt in every new worktree is not viable. Revisit if Claude Code
     adds a CLI way to trust a folder.
+15. **The leader chooses each run's session ID** (owner's brief for the
+    `001`-`004` revision, 2026-11-28; fact from `009`). `002` makes a UUID,
+    writes it into `status.json`, and passes `-p --session-id <uuid>`. The JSON
+    result reports the same ID. Replaces decision 6, which `--bg` forced.
+    Closes open question 11.
 
 ## Open questions
 
@@ -788,7 +936,11 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
    **Partly answered** (`009`, 2.1.332): under `--bg`, the `claude agents`
    `state` field (`blocked` / `done`) answers it. Under `-p` there is no
    `state`, and the process exits either way. Still open for work start, which
-   uses `-p` (decisions 13 and 14).
+   uses `-p` (decisions 13 and 14). Gates `003` and `004`'s question display.
+   **Candidate, not decided:** the interim leader procedure already makes
+   every brief end with a report block whose `Status:` line is `done`,
+   `blocked` or `needs-decision`. The rule could read that line from the last
+   turn's `result`: `done` gives `finished`, the others give `waiting`.
 6. **How long does the run directory live?** Delete it with the worktree, or
    keep logs for debugging until the user clears them.
 7. **Does `claudeMdExcludes` through `--settings` hold for `--bg` and for
@@ -838,16 +990,21 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
     **Fact answered** (`009`, 2.1.332): a `Stop` hook from `--settings` fires
     under `-p` and under `-p -r`. Process exit also marks the end of each
     turn, so `003` may shrink. Still open: whether `--settings` hooks merge
-    with the child's own hooks.
+    with the child's own hooks. **Narrowed by the `001`-`004` revision**
+    (2026-11-28): the turn script records each exit, and `003` keeps only the
+    turn-end mark and the `waiting`/`finished` rule. Whether that justifies a
+    hook at all is still open; decision 4 keeps it until the owner changes it.
 11. **How does a `-p` launch yield its session ID?** Candidates: `-p` with
     `--session-id <uuid>` chosen by the leader (refused only by `--bg` so far),
     or the ID read from `--output-format json`. Unchecked on 2.1.327.
     **Answered** (`009`, 2.1.332): `-p --session-id <uuid>` works, and
-    `--output-format json` reports the same `session_id`. Move to
-    **Decisions** when `002` is revised.
+    `--output-format json` reports the same `session_id`. **Moved to decision
+    15** (2026-11-28).
 12. **What if a reply arrives while the session still runs?** Two `-p -r`
     processes on one session at once, or a reply racing the first run, are
-    untested. The leader may need to serialize resumes per run.
+    untested. The leader may need to serialize resumes per run. `004` now
+    refuses a reply while a turn runs, so the leader never starts two at once.
+    Still untested: what Claude Code does if two do run.
 
 ### CLI facts
 
@@ -859,6 +1016,8 @@ depends on it.
 |---|---|
 | `-p` | One prompt, runs to the end of the turn, exits. Work start runs it in the background (decision 13); needs no trust |
 | `-p -r <id>` | Resume a session non-interactively. Carries each reply. Must pass the same `--settings` again |
+| `-p --session-id <uuid>` | Start with a chosen session ID; `--output-format json` reports it (`009`, 2.1.332; decision 15) |
+| `-n <name>` | Name a session; `claude agents` shows it. Work start uses `child:<repo>:<task>` |
 | `--bg` | Detached interactive session; prints its id. **Not used by work start** (decision 13): it needs per-folder trust |
 | `claude agents`, `attach`, `logs`, `stop` | List, join, read, and stop `--bg` sessions. `claude agents` lists a `-p` run only while it runs (`009`, 2.1.332); work start uses it as a live view (decision 14) |
 | `--resume <id>` | Re-enter a session. Must pass the same `--settings` again |
