@@ -1,8 +1,8 @@
 # 36 — a leader's replies name work by bare IDs and restart their lists
 
-Status: **filed 2026-11-28**, **blocked on a decision**. The rule below is the
-owner's (decided 2026-11-28). Its home is clear, but that home has no room. See
-**Decision needed**.
+Status: **filed 2026-11-28**. **36.1 done 2026-11-28**: the rule is in the
+managed block. **36.2 (roll-out) is open** and needs the owner's approval. The
+rule below is the owner's (decided 2026-11-28).
 
 ## The defect
 
@@ -53,7 +53,7 @@ a trigger, so it is the wrong home for the same reason.
      title. Each "Needs your attention" item starts with its label.
 ```
 
-## Decision needed
+## Decision needed (settled 2026-11-28; see **Decisions**)
 
 The managed block is **60 lines today, the cap**. `DESIGN.md` §9 sets the cap,
 and `tests/run-tests.sh` (section "the managed block stays a kernel") fails the
@@ -71,17 +71,24 @@ task does not own. Do not build until the owner picks.
 
 ## Open questions
 
-Do not answer these in this task. Move each one to **Decisions**, with the
-reason, when the owner settles it.
+None open. Both moved to **Decisions**.
 
-1. **Must topic labels survive across sessions?** If yes, they need to live on
-   disk, for example as a triage task's title. If no, a new session starts its
-   labels again.
-2. **Which option above?** See **Decision needed**.
+## Decisions
+
+1. **Topic labels do not survive across sessions** (owner, 2026-11-28). A new
+   session starts its labels again. Nothing stores them on disk.
+2. **Option B, through the streamlined block** (owner, 2026-11-28). Apply the
+   block in **Review of the managed block**, with this task's rule (44 lines).
+   The 60-line cap stays. The "Name the repo" rationale moves to a new guide
+   section, "Working across repos". The block keeps the rule and the tag format.
 
 ## Subtasks
 
-### 36.1 — the rule in the template
+### 36.1 — the rule in the template (done 2026-11-28)
+
+Done: the block is 44 lines; guide §9 "Working across repos" holds the moved
+rationale; section 6 has the two assertions plus one for the guide section; the
+full suite passes (433 passed, 0 failed, 1 skipped).
 
 - Add the rule to the managed block in `template/CLAUDE.md`, under 15 lines.
 - Add assertions to `tests/run-tests.sh` section 6, beside the "Name the repo"
@@ -89,7 +96,7 @@ reason, when the owner settles it.
   form.
 - The full suite passes, kernel-size check included.
 
-### 36.2 — roll out (a later step, with the owner's approval)
+### 36.2 — roll out (open; a later step, with the owner's approval)
 
 - Run `update.sh` on each workspace. Each workspace commits its own update, tagged
   `[<workspace>]`.
