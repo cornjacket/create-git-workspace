@@ -136,6 +136,7 @@ canonical status lives in their own files, not here.
 | # | Task | Status |
 |---|---|---|
 | 009 | question: do Claude Code's built-in background sessions already do part of work start? | todo |
+| 010 | need: a cap on how many child sessions the leader runs at once — place in build order not yet decided | todo |
 | `dogfood` [`12`](../dogfood/12-worktree-membership.md) | the worktree lifecycle verb — see `12`'s "Full (deferred)" block | see `12` |
 | `dogfood` [`25`](../dogfood/25-worktree-divergence-is-invisible-debt.md) | divergence measurement, phase 1 only | see `25` |
 | `dogfood` [`32`](../dogfood/32-child-sessions-skip-parent-instructions.md) | child sessions skip the instruction files above them: the lister, and the untracked settings for user-opened tabs | see `32` |
@@ -214,6 +215,62 @@ updated where it answers them. `001`-`004` are revised to match, as a separate
 step.
 
 **Out:** no code in this task.
+
+### 010 — need: a cap on concurrent child sessions
+
+Filed 2026-11-27 from the workspace leader's triage task `9cebdd`. This task
+records a need. It does not design or build anything. It sits after `009`
+because the owner asked for that. Its place in the build order is not decided.
+
+**Owner decision (2026-11-27).** Hand this to `dispatch`. Until `dispatch`
+ships a cap, the workspace leader follows an interim rule.
+
+**Interim rule (the starting point the design replaces).** The leader runs at
+most **2 child sessions at once, across all repos**.
+
+**Why tokens matter.**
+
+- The user is on the $20 plan (master [`PLAN.md`](../../../PLAN.md), `cadence`
+  row).
+- All sessions share one usage limit. N agents use the 5-hour window N times
+  faster. They do not add capacity.
+- When the limit is reached, every session stops, including the leader. Then
+  nobody is left to report status.
+
+**Why review capacity matters more.**
+
+- Each active agent makes diffs, questions, and branches that the user must
+  handle. `dispatch` routes all of them through the user.
+- Past 2–3 agents, work waits on review, not on tokens.
+
+**Proposed direction (not decided).**
+
+1. A fixed cap in workspace config (for example `max_active_runs`). Default 1–2
+   on the $20 plan. At the cap, the leader queues the run and says why.
+2. Measure the token cost of each dispatch run before tuning the cap. `cadence`
+   task [`30`](../cadence/30-per-run-token-cost.md) already does this for
+   rollup runs. Reuse that approach.
+3. Size the cap so the leader keeps enough budget to report and relay
+   questions.
+4. Defer automatic throttling from remaining quota. The quota is hard to read
+   reliably.
+5. Count runtime conflicts separately. Two worktrees that need the same local
+   service conflict even with tokens to spare (second-brain note
+   `git-worktrees-for-parallel-ai-work`).
+
+**Related:**
+
+- [`proposals` `009`](../proposals/PLAN.md) — the cross-repo priority order.
+  The cap decides how many repos from that order run at once.
+- `00e897-agent-status-dashboard` (still in the workspace triage) — supplies
+  the per-run token count.
+
+**Done when.** The user has a recorded decision on the cap: where it lives, its
+default, and what the leader does at the cap. The decision is written into
+**Decisions**, and the build work is filed as its own task or folded into
+`001`-`006`.
+
+**Out:** no code and no design decisions in this task.
 
 ### 001 — the run directory
 
