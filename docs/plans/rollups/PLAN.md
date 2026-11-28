@@ -88,3 +88,4 @@ over frozen fixtures — the daily run should not pay to grade itself.
 | 23 | the rollups are a wall of prose, and nothing measures them — [`23`](23-rollups-are-unreadable-and-unmeasured.md) | **filed 08-07** — judge before prompt edit; sequences ahead of `18` |
 | 24 | nothing reconciles the plans against the commits — [`24`](24-whats-next-reconciles-plan-against-reality.md) | **filed 08-07** — `/whats-next` skill; ships ungraded by decision |
 | 18 | `daily-plan-summary.md` never says what a repo *is* — [`18`](18-newcomer-blurb-in-plan-summary.md) | **filed** — land it *inside* `23`'s restructure |
+| 35 | the Focus column shows a status sentence, not a next action — [`35`](35-plans-state-a-next-action.md) | **filed 11-28** — required `**Next:**` field; summary cut to the table; needs no judge |
