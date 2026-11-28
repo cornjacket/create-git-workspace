@@ -148,6 +148,7 @@ canonical status lives in their own files, not here.
 | 005 | end of run: branch for review, worktree removal after merge | todo |
 | 006 | the leader skill gains work start | todo |
 | 007 | acceptance tests | todo |
+| 012 | need: a lean `CLAUDE.md` in every workspace once `dispatch` and the `proposals` leader skill ship — the interim leader rules leave it | todo |
 | 008 | graduate the durable decisions into `DESIGN.md` | todo |
 
 ### 009 — question: does `claude --bg` already do part of work start?
@@ -558,6 +559,74 @@ Extend `tests/run-tests.sh` against the `git-workspace-test` fixture. Replace th
 background `claude -p` call, and the `claude -p -r` reply, with a stub. Assert on the command line the leader builds, the
 registered worktree, the run directory, and a `status.json` written by the hook
 script when run directly.
+
+### 012 — need: a lean `CLAUDE.md` in every workspace
+
+Filed 2026-11-28 from the workspace leader. This task records a need. It does
+not design or build anything. It sits after `007` and before `008`, so that
+`008` graduates what this task settles. It cannot finish until the `proposals`
+leader skill ships too.
+
+**The problem.** Today a workspace leader's rules are hand-written in each
+workspace's `CLAUDE.md`, as an interim until `proposals` and `dispatch` ship.
+Facts checked by the leader on 2026-11-28:
+
+| Part of `dev-workspace/CLAUDE.md` | Lines | Count |
+|---|---|---|
+| this repo's managed block | 7-66 | 60 |
+| task-system block from create-project-system | 68-82 | 15 |
+| "Leader operating rules (interim — until create-git-workspace `proposals`/`dispatch` ship)" | 84-185 | ~100 |
+| **whole file** | 1-185 | **185** |
+
+- Leader sessions wrote the interim rules with the owner from 2026-11-17 on
+  (first commit `030f014` in `dev-workspace`).
+- `brain-workspace` has a similar hand-written copy.
+- Anthropic's Claude Code memory docs advise under 200 lines per `CLAUDE.md`.
+  The source table is in [`dogfood` `36`](../dogfood/36-leader-replies-use-topic-labels.md),
+  its review section.
+
+**The need.**
+
+1. When `dispatch` and the `proposals` leader skill ship, the hand-written
+   leader rules leave each workspace's `CLAUDE.md`.
+2. `CLAUDE.md` keeps only what must load on every turn. Candidates: "the leader
+   does not change child repos" and "the user decides these".
+3. The procedure moves into the leader skill (`006`) or a guide that loads on
+   demand. Much of it is procedure this effort will own: the child launch
+   command, the brief format, the report block, the concurrency cap (`010`),
+   and saving briefs.
+
+**Subtask A — review the line count of the generated `CLAUDE.md`.**
+
+- Measure the whole file a generated workspace gets: managed block, plus
+  task-system block, plus any leader text.
+- Measure against the managed block's 60-line cap (`DESIGN.md` §9) and
+  Anthropic's 200-line guidance for the whole file.
+- Record the numbers before and after the dispatch work, in this task.
+
+**Subtask B — remove the interim leader rules from the existing workspaces.**
+
+- Targets: `dev-workspace` and `brain-workspace`.
+- This is part of the roll-out, and it needs the owner's approval first.
+- Each removal is a change in that workspace's repo, made by a session there,
+  not by this repo.
+
+**Related:**
+
+- [`dogfood` `36`](../dogfood/36-leader-replies-use-topic-labels.md) — the
+  review of the generated block against its cap. Its block-review decision is
+  the owner's and is still open. This task does not decide it.
+- `006` — the leader skill that receives the procedure.
+- `010` — the concurrency cap, one of the rules that moves.
+
+**Done when.** The interim leader rules are gone from `dev-workspace` and
+`brain-workspace` with the owner's approval. Each workspace's `CLAUDE.md` holds
+only rules that must load on every turn. The before and after line counts for
+the generated file are recorded here, against the 60-line block cap and the
+200-line file guidance.
+
+**Out:** no code and no design decisions in this task. No change to
+`template/CLAUDE.md` until the build work is filed.
 
 ### 008 — graduate to `DESIGN.md`
 
