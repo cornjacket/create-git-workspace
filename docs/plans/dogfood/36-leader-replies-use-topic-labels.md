@@ -90,6 +90,8 @@ Done: the block is 44 lines; guide §9 "Working across repos" holds the moved
 rationale; section 6 has the two assertions plus one for the guide section; the
 full suite passes (433 passed, 0 failed, 1 skipped).
 
+Fix (2026-11-28): the "Name the repo" example tag hardcoded `dev-workspace`; it now uses `{{WORKSPACE_NAME}}`, so each workspace's block names itself.
+
 - Add the rule to the managed block in `template/CLAUDE.md`, under 15 lines.
 - Add assertions to `tests/run-tests.sh` section 6, beside the "Name the repo"
   assertions: the block carries the rule's heading and the `dispatch-1` label

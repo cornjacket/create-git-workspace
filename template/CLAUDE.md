@@ -22,7 +22,7 @@ remove a repo, set up or debug the scheduled routine, or run the status pipeline
   Do code work in the owning child, from a session rooted there.
 - **Name the repo before you touch it.** Announce any command or file change outside
   the session's root first, tagged `[<workspace>/<repo>]`, in the message, not only
-  the command. Use the same tag on the result (`✅ [dev-workspace/foo] abc1234 — title`)
+  the command. Use the same tag on the result (`✅ [{{WORKSPACE_NAME}}/foo] abc1234 — title`)
   and on any question you stop to ask. The status line shows the session root, not
   where you `cd`'d; the guide's cross-repo section says why.
 - **Reply format.** Name things so the reader can follow them across replies.
