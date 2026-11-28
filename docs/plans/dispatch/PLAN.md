@@ -578,9 +578,20 @@ Facts checked by the leader on 2026-11-28:
 | "Leader operating rules (interim — until create-git-workspace `proposals`/`dispatch` ship)" | 84-185 | ~100 |
 | **whole file** | 1-185 | **185** |
 
+Update, checked by the leader on 2026-11-28, after the trim and the
+managed-block update (`8eab845`):
+
+| Part of `dev-workspace/CLAUDE.md` | Lines | Count |
+|---|---|---|
+| this repo's managed block | 7-50 | 44 |
+| task-system block from create-project-system | 52-66 | 15 |
+| "Leader operating rules (interim …)": nine short rules | 68-97 | 30 (leader's estimate: about 35) |
+| **whole file** | 1-97 | **97** |
+
 - Leader sessions wrote the interim rules with the owner from 2026-11-17 on
   (first commit `030f014` in `dev-workspace`).
-- `brain-workspace` has a similar hand-written copy.
+- `brain-workspace` and `personal-workspace` still carry the long, unsplit
+  leader text.
 - Anthropic's Claude Code memory docs advise under 200 lines per `CLAUDE.md`.
   The source table is in [`dogfood` `36`](../dogfood/36-leader-replies-use-topic-labels.md),
   its review section.
@@ -596,6 +607,18 @@ Facts checked by the leader on 2026-11-28:
    command, the brief format, the report block, the concurrency cap (`010`),
    and saving briefs.
 
+**Existing source.** `dev-workspace` already split its interim leader text
+into rules and procedure:
+
+- `dev-workspace/.workspace/leader/procedure.md` (65 lines, read on demand) is
+  the procedure the leader skill (`006`) should absorb. It holds the child
+  launch command and its notes, the resume command, the six-part brief format,
+  the report block, and the check steps.
+- The nine rules in `dev-workspace/CLAUDE.md` are the candidate set of rules
+  that must load on every turn.
+- `dev-workspace/.workspace/leader/briefs/` holds every brief the leader has
+  sent, as a record.
+
 **Subtask A — review the line count of the generated `CLAUDE.md`.**
 
 - Measure the whole file a generated workspace gets: managed block, plus
@@ -606,7 +629,10 @@ Facts checked by the leader on 2026-11-28:
 
 **Subtask B — remove the interim leader rules from the existing workspaces.**
 
-- Targets: `dev-workspace` and `brain-workspace`.
+- Targets: the workspaces with interim leader text — `dev-workspace`,
+  `brain-workspace`, and `personal-workspace`.
+- In `dev-workspace`, also remove `.workspace/leader/procedure.md`, once the
+  leader skill holds its content.
 - This is part of the roll-out, and it needs the owner's approval first.
 - Each removal is a change in that workspace's repo, made by a session there,
   not by this repo.
