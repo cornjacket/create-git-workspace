@@ -685,6 +685,11 @@ What this changes, and what it does not:
   the API's OAuth token is deliberately not exposed to the environment. So it is
   taken at most every `ROUTINE_CHECK_TTL_H` hours, always on `--all`, and never
   when `WORKSPACE_NO_VERIFY` or `CLAUDE_CODE_REMOTE` is set.
+- **The time-limited cache was the owner's pick from four options.** The
+  three rejected options were: a separate verb only, with no check in
+  `make status`; verify on every run; and verify on `--all` only. Do not
+  propose one of these as new. (Recorded from workspace leader triage
+  `4eccb8`.)
 - **A failed check is never a pass.** Exit `0` is verified-clean, `1` is
   verified-drifted, `2` is could-not-verify — three states, because collapsing
   the third into either of the others turns an outage into a false all-clear.

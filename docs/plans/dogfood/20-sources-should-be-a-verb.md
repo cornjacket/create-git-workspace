@@ -15,6 +15,12 @@ instead of believing a flag. 394 assertions green; dogfooded into
   and it breaks on rotation — the tool's contract says use it *instead of* curl),
   and letting the model perform the diff (a reconcile a model does is a reconcile
   nobody can test). The model is a dumb pipe; every comparison is Python.
+  - **Verified fact: the keychain credential exists.**
+    `security find-generic-password -s "Claude Code-credentials"` succeeds, so
+    the `curl` route is technically reachable. That does not change the
+    rejection: the reasons above are portability, rotation and the tool's
+    contract, not reachability. Do not re-test it. (Recorded from workspace
+    leader triage `4eccb8`.)
 - **Three exit codes, and the third is the point.** `0` verified-clean, `1`
   verified-drifted, `2` could-not-verify. A missing `sources` key raises rather
   than reading as an empty list, and an unrecognized payload refuses rather than
