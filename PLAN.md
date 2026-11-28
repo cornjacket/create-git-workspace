@@ -32,7 +32,8 @@ exists.
 
 ## Order, and why
 
-1. **`dispatch`** — active, promoted 2026-11-12. It opens on `dogfood` `12` (the
+1. **`dispatch`** — active, promoted 2026-11-12. It opens on its own `009` (a
+   question: does Claude Code's `--bg` already do part of it?), then `dogfood` `12` (the
    worktree lifecycle verb) and `25` phase 1 (divergence measurement), both
    pulled into this effort on the same day. `32` (child sessions skip the
    instruction files above them) was pulled in on 2026-11-17. None needs

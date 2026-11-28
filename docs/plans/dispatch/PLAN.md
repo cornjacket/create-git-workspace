@@ -51,7 +51,9 @@ Never append a new dated entry; overwrite._
 - **current task** — none in flight. Effort promoted to active on 2026-11-12 and
   `dogfood` `12` and `25` pulled in; `32` pulled in on 2026-11-17. No work
   started yet.
-- **next concrete step** — **`dogfood` `12`**, its "Full (deferred)" acceptance
+- **next concrete step** — **`009`** first (filed 2026-11-27): settle whether
+  `claude --bg` and `claude agents` already do part of work start. Then
+  **`dogfood` `12`**, its "Full (deferred)" acceptance
   block. The design is already decided there as option (a) scoped; do not
   re-derive it. Settle open question 1 first — it is now a scope question inside
   `12`, not an ownership question. Read `25` phase 1 alongside it.
@@ -127,11 +129,13 @@ work-start worktree is that field made real.
 
 In build order.
 
-The three pulled-in tasks come first. Their canonical status lives in their own
-files, not here.
+`009` comes first. It is a question, and its answer can change `001`-`004`, so
+settle it before more is built. The three pulled-in tasks follow. Their
+canonical status lives in their own files, not here.
 
 | # | Task | Status |
 |---|---|---|
+| 009 | question: do Claude Code's built-in background sessions already do part of work start? | todo |
 | `dogfood` [`12`](../dogfood/12-worktree-membership.md) | the worktree lifecycle verb — see `12`'s "Full (deferred)" block | see `12` |
 | `dogfood` [`25`](../dogfood/25-worktree-divergence-is-invisible-debt.md) | divergence measurement, phase 1 only | see `25` |
 | `dogfood` [`32`](../dogfood/32-child-sessions-skip-parent-instructions.md) | child sessions skip the instruction files above them: the lister, and the untracked settings for user-opened tabs | see `32` |
@@ -143,6 +147,73 @@ files, not here.
 | 006 | the leader skill gains work start | todo |
 | 007 | acceptance tests | todo |
 | 008 | graduate the durable decisions into `DESIGN.md` | todo |
+
+### 009 — question: does `claude --bg` already do part of work start?
+
+Filed 2026-11-27 from the workspace leader's triage task `db4c27`. **Settle
+this before more of `dispatch` is built.** This task records the question; it
+does not answer it.
+
+**The question.** Claude Code's built-in background sessions start a session,
+list it, show its status, and let the user join it. Work start plans to build
+the same things (`001`-`004`). How much of that does `dispatch` still need to
+build, and how much can it take from Claude Code?
+
+**Facts found 2026-11-26** (leader, while the user asked how to see what each
+session is doing; Claude Code version not recorded, 2.1.332 installed on
+2026-11-27):
+
+- `claude agents --json` lists every active session, interactive and
+  `claude -p`. Each entry has `pid`, `cwd`, `kind`, `name`, `status`
+  (`idle`/`busy`) and `sessionId`. `--all` adds finished background sessions.
+  `--cwd <path>` filters.
+- `claude --bg` starts a session in the background and prints an ID.
+  `claude attach <id|name>` opens it in a terminal. `claude logs` prints its
+  recent output. `claude stop`, `rm` and `respawn` manage it.
+- `-n <name>` names any session. Leader rule 2 now starts children with
+  `-n child:<repo>:<task>`.
+- Subagents (the Agent tool) run inside their parent session. Neither
+  `claude agents` nor `ps` shows them. Their label is the Agent tool's
+  `description`, shown in the parent session's UI.
+
+**What `--bg` could give the leader.** The user can attach to a child and watch
+or answer it directly. The leader then does not relay every question.
+
+**What this plan already says.** Read these before testing:
+
+- Decision 13 rejected `--bg` for work start, because `--bg` refuses a folder
+  whose trust prompt was never accepted, and every work-start worktree is new
+  (open question 8). Any move back to `--bg` must answer that cost again.
+- Open question 7 found that `--bg` with `--settings` applies
+  `claudeMdExcludes` (2.1.327).
+- **Conflict.** The CLI facts table and open question 9 say `claude agents`
+  does not see a `-p` run. The 2026-11-26 finding says it lists `claude -p`
+  sessions. If the finding holds, it may answer question 9 even with no `--bg`.
+
+**What to test**, on the installed version:
+
+1. Does `claude --bg` accept `--settings` with `claudeMdExcludes`, and
+   `--permission-mode auto`, together? Use the marker-phrase test from
+   `dogfood` `32`.
+2. Does `claude --bg` still refuse an untrusted folder, such as a new worktree?
+   This is the cost behind decision 13.
+3. How does a leader read a `--bg` session's final reply? Today the leader reads
+   the result of `claude -p --output-format json`. Candidates: `claude logs`,
+   the transcript under `~/.claude/projects/`, or something else.
+4. Is `claude agents --json` enough for status? Check that it lists a
+   background `claude -p` run. Check whether `idle`/`busy` can tell "waiting on
+   a question" from "finished" (open question 5).
+5. What does `dispatch` still add on top? At least: the registered worktree
+   (decisions 2 and 8), the task ID wired into the run, and the report block
+   the leader reads back. List anything else found.
+
+**Done when.** The user has a recorded decision: keep decision 13, replace it,
+or combine the two (for example `-p` to start, `claude agents` for status). The
+answer is written into **Decisions**, and open questions 5, 9, 10 and 11 are
+updated where it answers them. `001`-`004` are revised to match, as a separate
+step.
+
+**Out:** no code in this task.
 
 ### 001 — the run directory
 
