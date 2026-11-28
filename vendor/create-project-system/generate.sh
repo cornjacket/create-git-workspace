@@ -25,6 +25,10 @@
 #     overwritten. It is generated output; that is the point.
 #   * CONTENT (epic + status folders, their task lists, worktrees.md) is created
 #     ONLY IF MISSING and is never overwritten. Your tasks are never touched.
+#   * An EXISTING epic is preserved, but a status folder MISSING from it is
+#     backfilled (empty folder + seeded task list). An absent folder is not
+#     content, so creating it destroys nothing — and without this an install
+#     predating a folder's addition could never gain it.
 #   So re-running the same command upgrades the machinery and leaves task content
 #   alone. --force additionally re-seeds content files (rarely wanted).
 #
@@ -37,7 +41,28 @@
 
 set -euo pipefail
 
-SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/src" && pwd)"
+GEN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SRC_DIR="$GEN_DIR/src"
+
+# Version stamped into every generated install (see task-config.sh.in).
+#
+# A checked-in file, not `git describe`: describe breaks when this generator is
+# vendored as a tarball or run from a shallow/detached checkout, yields a
+# different string on tagged vs. untagged commits, and would make generated
+# output depend on repo state — which task 06's byte-identical reproducibility
+# forbids. A file is boring and deterministic. The cost is remembering to bump
+# it when tagging; that lives in docs/RELEASING.md.
+if [[ ! -f "$GEN_DIR/VERSION" ]]; then
+    echo "Error: VERSION not found beside generate.sh ($GEN_DIR)." >&2
+    echo "       Every install is stamped with it; emitting an unstamped or" >&2
+    echo "       guessed version would defeat the point. Restore the file." >&2
+    exit 1
+fi
+GENERATOR_VERSION="$(tr -d ' \t\r\n' < "$GEN_DIR/VERSION")"
+if [[ -z "$GENERATOR_VERSION" ]]; then
+    echo "Error: VERSION is empty ($GEN_DIR/VERSION)." >&2
+    exit 1
+fi
 
 # ---------------------------------------------------------------------------
 # Arguments
@@ -53,7 +78,7 @@ WITH_SKILL=false
 INJECT_CLAUDE_MD=false
 FORCE=false
 
-usage() { sed -n '2,36p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -121,10 +146,21 @@ MOUNT="$TARGET/$TASKS_DIR"
 SCRIPTS_OUT="$MOUNT/scripts"
 DOCS_OUT="$MOUNT/docs"
 
+# Read the OUTGOING install's stamp before the machinery overwrites it. This is
+# the line that would have made the missing-inbox drift self-announcing: a
+# regeneration that says "0.2.0 -> 0.3.0" tells the operator the contract moved,
+# where silence told them nothing. An existing install with no stamp predates
+# version stamping; that is a fact about its age, not a fault.
+HAD_INSTALL=false; PREV_VERSION=""
+if [[ -f "$SCRIPTS_OUT/task-config.sh" ]]; then
+    HAD_INSTALL=true
+    PREV_VERSION="$(sed -n 's/^GENERATOR_VERSION="\(.*\)"$/\1/p' "$SCRIPTS_OUT/task-config.sh" | head -1)"
+fi
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-created=(); updated=(); skipped=()
+created=(); updated=(); skipped=(); backfilled=()
 
 # render <src> <dst> — copy with GENERATOR-TIME placeholders substituted.
 #
@@ -138,6 +174,12 @@ created=(); updated=(); skipped=()
 #                       the task-creation scripts substitute them per task.
 # Never add a runtime token to the substitution list below — it would bake a
 # fixed value into the template and silently break task creation.
+#
+# {{GENERATOR_VERSION}} is deliberately NOT handled here. It is substituted only
+# into task-config.sh, by the explicit sed below, which keeps the stamp to one
+# file — and therefore keeps the golden harness's version-normalisation to one
+# file too. A version embedded in docs would make every release bump a noisy
+# fixture diff.
 render() {
     sed -e "s|{{TASKS_REL}}|$TASKS_DIR|g" \
         -e "s|{{DEFAULT_EPIC}}|$EPIC|g" \
@@ -163,6 +205,14 @@ echo "Generating task subsystem"
 echo "  target : $TARGET"
 echo "  mount  : $TASKS_DIR/"
 echo "  epic   : $EPIC"
+echo "  version: $GENERATOR_VERSION"
+if [[ "$HAD_INSTALL" == true ]]; then
+    if [[ -z "$PREV_VERSION" ]]; then
+        echo "           installed: unstamped (generated before version stamping)"
+    elif [[ "$PREV_VERSION" != "$GENERATOR_VERSION" ]]; then
+        echo "           upgrading: $PREV_VERSION -> $GENERATOR_VERSION"
+    fi
+fi
 echo ""
 
 # ---------------------------------------------------------------------------
@@ -197,6 +247,7 @@ if [[ "$WITH_PROJECTS" == true ]]; then
 fi
 sed -e "s|{{TASKS_REL}}|$TASKS_DIR|g" \
     -e "s|{{DEFAULT_EPIC}}|$EPIC|g" \
+    -e "s|{{GENERATOR_VERSION}}|$GENERATOR_VERSION|g" \
     -e "s|{{PROJECTS_REL_LINE}}|$PROJECTS_REL_LINE|g" \
     "$SRC_DIR/config/task-config.sh.in" > "$SCRIPTS_OUT/task-config.sh"
 
@@ -273,6 +324,21 @@ fi
 # ---------------------------------------------------------------------------
 if [[ -d "$MOUNT/$EPIC" ]]; then
     skipped+=("$TASKS_DIR/$EPIC/  (epic exists — task content preserved)")
+    # Preserving the epic must not mean preserving the ABSENCE of a status
+    # folder. A missing folder is not content — it holds no task, so creating it
+    # destroys nothing — but the skip branch used to hide every folder inside the
+    # epic from the generator forever, so an install generated before a folder
+    # joined the vocabulary could never gain it. --repair is create-if-missing:
+    # existing folders and their task lists come back byte-identical, which is
+    # what keeps the zero-diff regeneration guarantee intact.
+    #
+    # The loop itself lives in new-epic.sh so the vocabulary stays in one place
+    # (TASK_STATUSES in task-env.sh); --porcelain gives one backfilled folder
+    # name per line. new-epic.sh was just refreshed above, so even an old install
+    # is repaired by the current vocabulary.
+    while IFS= read -r _status; do
+        [[ -n "$_status" ]] && backfilled+=("$TASKS_DIR/$EPIC/$_status/")
+    done < <( cd "$TARGET" && "$SCRIPTS_OUT/new-epic.sh" --repair --name "$EPIC" --porcelain )
 else
     ( cd "$TARGET" && "$SCRIPTS_OUT/new-epic.sh" --name "$EPIC" >/dev/null )
     created+=("$TASKS_DIR/$EPIC/{inbox,draft,backlog,in-progress,complete,wont-do}/")
@@ -328,6 +394,13 @@ fi
 # ---------------------------------------------------------------------------
 echo "Created:"; for i in "${created[@]:-}";  do [[ -n "$i" ]] && echo "  + $i"; done
 echo "Written:"; for i in "${updated[@]:-}";  do [[ -n "$i" ]] && echo "  ~ $i"; done
+# Backfilled is its own heading, not folded into Created: a repo silently gaining
+# a directory is exactly how this drift went unnoticed for two installs.
+if [[ ${#backfilled[@]} -gt 0 ]]; then
+    echo "Backfilled:"; for i in "${backfilled[@]:-}"; do [[ -n "$i" ]] && echo "  ^ $i"; done
+    echo "  (status folders missing from an existing epic. The epic README's"
+    echo "   status table is content and was not rewritten — add rows by hand.)"
+fi
 if [[ ${#skipped[@]} -gt 0 ]]; then
     echo "Preserved:"; for i in "${skipped[@]:-}"; do [[ -n "$i" ]] && echo "  = $i"; done
 fi

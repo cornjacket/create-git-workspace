@@ -3,7 +3,7 @@
 #
 #   ./tools/revendor.sh [path-to-create-project-system]
 #
-# Copies ONLY generate.sh + src/ (see vendor/README.md for why), rewrites the
+# Copies ONLY generate.sh + src/ + VERSION (see vendor/README.md for why), rewrites the
 # version stamp, and leaves everything uncommitted for review. It never touches
 # the source checkout.
 set -euo pipefail
@@ -33,6 +33,8 @@ rm -rf "$DEST"
 mkdir -p "$DEST"
 cp "$SRC/generate.sh" "$DEST/generate.sh"
 cp -R "$SRC/src" "$DEST/src"
+# v0.3.0+ generate.sh exits without VERSION beside it.
+if [ -f "$SRC/VERSION" ]; then cp "$SRC/VERSION" "$DEST/VERSION"; fi
 chmod +x "$DEST/generate.sh"
 
 python3 - "$GEN_ROOT/vendor/README.md" "$version" "$sha" "$today" <<'PY'

@@ -1,6 +1,8 @@
 # 37 — the workspaces' task systems lag the child repos by two releases
 
-Status: **filed 2026-11-28**. The owner approved the bump on 2026-11-28.
+Status: **built 2026-11-28, awaiting review**. The owner approved the bump on
+2026-11-28. Roll-out to the real workspaces is the leader's step (see **Out of
+scope**).
 
 ## The defect
 
@@ -46,6 +48,24 @@ Re-vendor `generate.sh` and `src/` from the upstream `v0.3.0` tag.
 - The full suite passes.
 - An `update.sh` run over an old-vendor workspace changes machinery only and
   stamps `GENERATOR_VERSION="0.3.0"`.
+
+## Result (2026-11-28)
+
+- `vendor/create-project-system/` now matches the `v0.3.0` tag
+  (`a884734`) byte for byte, `VERSION` included. Eight files changed upstream
+  since the old pin; the vendored copy had no local edits.
+- The flags `install_task_system` passes (`--target-repo`, `--tasks-dir`,
+  `--with-skill`, `--with-status`, `--inject-claude-md`) all exist in v0.3.0.
+  The argument parser did not change.
+- `tools/revendor.sh` now copies `VERSION`. `vendor/README.md` holds the new pin,
+  a corrected flag list, and the `git archive` recipe for pinning a tag.
+- `./tests/run-tests.sh`: 451 passed, 0 failed, 1 skipped; exit 0. No test or
+  golden needed a change.
+- Upgrade test: a throwaway workspace stamped by the old vendor, with two tasks
+  and a hand edit. The new `update.sh` rewrote 6 machinery files under
+  `scripts/` and `docs/`. `git diff` on the epic (`main/`) was empty. The
+  generator printed `installed: unstamped`, and `task-config.sh` gained
+  `GENERATOR_VERSION="0.3.0"`. A second run changed nothing more.
 
 ## Out of scope
 
