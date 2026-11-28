@@ -588,10 +588,20 @@ managed-block update (`8eab845`):
 | "Leader operating rules (interim …)": nine short rules | 68-97 | 30 (leader's estimate: about 35) |
 | **whole file** | 1-97 | **97** |
 
+Update, checked by the leader on 2026-11-28, after `brain-workspace` split its
+leader text (its commit `5073ceb`):
+
+| Workspace `CLAUDE.md` | Leader text | Whole file |
+|---|---|---|
+| `dev-workspace` | split: rules in `CLAUDE.md`, procedure in `.workspace/leader/procedure.md` | 97 |
+| `brain-workspace` | split: rules in `CLAUDE.md`, procedure in `.workspace/leader/procedure.md` | 97 |
+| `personal-workspace` | long, unsplit | not measured |
+
 - Leader sessions wrote the interim rules with the owner from 2026-11-17 on
   (first commit `030f014` in `dev-workspace`).
-- `brain-workspace` and `personal-workspace` still carry the long, unsplit
-  leader text.
+- `brain-workspace` split its leader text the same way as `dev-workspace`
+  (its commit `5073ceb`). It has its own `.workspace/leader/procedure.md`.
+- `personal-workspace` still carries the long, unsplit leader text.
 - Anthropic's Claude Code memory docs advise under 200 lines per `CLAUDE.md`.
   The source table is in [`dogfood` `36`](../dogfood/36-leader-replies-use-topic-labels.md),
   its review section.
@@ -618,6 +628,8 @@ into rules and procedure:
   that must load on every turn.
 - `dev-workspace/.workspace/leader/briefs/` holds every brief the leader has
   sent, as a record.
+- `brain-workspace` has the same split (commit `5073ceb`), with its own
+  `.workspace/leader/procedure.md`.
 
 **Subtask A — review the line count of the generated `CLAUDE.md`.**
 
@@ -631,8 +643,9 @@ into rules and procedure:
 
 - Targets: the workspaces with interim leader text — `dev-workspace`,
   `brain-workspace`, and `personal-workspace`.
-- In `dev-workspace`, also remove `.workspace/leader/procedure.md`, once the
-  leader skill holds its content.
+- In each workspace that has one, also remove `.workspace/leader/procedure.md`,
+  once the leader skill holds its content. Today `dev-workspace` and
+  `brain-workspace` have one.
 - This is part of the roll-out, and it needs the owner's approval first.
 - Each removal is a change in that workspace's repo, made by a session there,
   not by this repo.
@@ -645,9 +658,11 @@ into rules and procedure:
 - `006` — the leader skill that receives the procedure.
 - `010` — the concurrency cap, one of the rules that moves.
 
-**Done when.** The interim leader rules are gone from `dev-workspace` and
-`brain-workspace` with the owner's approval. Each workspace's `CLAUDE.md` holds
-only rules that must load on every turn. The before and after line counts for
+**Done when.** The interim leader rules are gone from `dev-workspace`,
+`brain-workspace`, and `personal-workspace`, with the owner's approval. Each
+workspace's `.workspace/leader/procedure.md` is removed once the leader skill
+holds its content. Each workspace's `CLAUDE.md` holds only rules that must load
+on every turn. The before and after line counts for
 the generated file are recorded here, against the 60-line block cap and the
 200-line file guidance.
 
