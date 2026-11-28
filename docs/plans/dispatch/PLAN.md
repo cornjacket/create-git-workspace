@@ -53,8 +53,8 @@ Never append a new dated entry; overwrite._
   started yet.
 - **next concrete step** — **build `001`**: the run directory and its
   `status.json` schema. No open question gates it. `001`-`004` were revised to
-  match decision 14 on 2026-11-28. Before `002`-`004`, the owner should
-  confirm the `stopped` meaning (`001`) and settle open question 5; `003` also
+  match decision 14 on 2026-11-28. The owner settled the `stopped` meaning
+  (decision 16) and open question 5 (decision 17) on 2026-11-28. `003` still
   needs the hook-merge check. `002` step 1 waits on **`dogfood` `12`** and open
   question 1. `12`'s design is already decided there as option (a) scoped; do
   not re-derive it. Read `25` phase 1 alongside it.
@@ -145,7 +145,7 @@ canonical status lives in their own files, not here.
 | `dogfood` [`32`](../dogfood/32-child-sessions-skip-parent-instructions.md) | child sessions skip the instruction files above them: the lister, and the untracked settings for user-opened tabs | see `32` |
 | 001 | the run directory and its `status.json` schema — **next**; not gated | todo |
 | 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — step 1 gated by open question 1 | todo |
-| 003 | the `Stop` hook that writes `status.json` — gated by the hook-merge check and open question 5 | todo |
+| 003 | the `Stop` hook that writes `status.json` — gated by the hook-merge check; implements decision 17 | todo |
 | 004 | status, questions, and replies: `status.json` as the record, `claude agents` as the live view | todo |
 | 005 | end of run: branch for review, worktree removal after merge | todo |
 | 006 | the leader skill gains work start | todo |
@@ -516,10 +516,11 @@ Contents:
 States:
 
 - `running` — a turn process is live.
-- `stopped` — the last turn exited non-zero, or left no JSON result.
-  **Proposed meaning; the owner has not confirmed it.**
-- `waiting` and `finished` — the last turn exited cleanly. Which of the two is
-  open question 5. `001` only reserves the names. The rule is `003`'s.
+- `stopped` — the last turn exited non-zero, or left no JSON result
+  (decision 16).
+- `waiting` and `finished` — the last turn exited cleanly. Decision 17 gives
+  the rule that picks one. `001` only reserves the names. `003` implements the
+  rule.
 
 Every write is atomic (write a temporary file, then rename), because the turn
 script and the hook both write.
@@ -620,8 +621,7 @@ narrower than first planned:
 
 - It marks the turn end with the hook input it receives (session ID,
   transcript path) and sets `updated_at`.
-- It sets `waiting` or `finished` by the rule open question 5 settles. Until
-  then it does not set either state.
+- It sets `waiting` or `finished` by decision 17's rule.
 
 Whether the turn script alone could do this, so that `003` goes, is still open
 question 10. Decision 4 names a `Stop` hook as the status channel, so `003`
@@ -637,7 +637,7 @@ Check this first.
 1. A child with its own `Stop` hook, launched with the run's `settings.json`,
    runs both hooks on turn 1 and on a `-p -r` turn.
 2. After each turn, `status.json` shows the hook's `updated_at` for that turn.
-3. With open question 5 settled, a turn that ends on a question gives
+3. Under decision 17's rule, a turn that ends on a question gives
    `waiting`, and a turn that ends the task gives `finished`.
 4. Running the hook script directly with a sample hook input writes a valid
    `status.json` (this is the `007` stub case).
@@ -676,7 +676,7 @@ Leader verbs, for example `make runs`, `make run-status RUN=<id>` and
 5. `make run-reply` on a `running` run exits non-zero and starts nothing.
 6. A run left `running` with a dead PID is shown as a mismatch.
 
-**Gated by** open question 5 for item 3 only. The rest can be built first.
+Item 3 uses decision 17's state. Open question 5 no longer gates it.
 
 ### 005 — end of run
 
@@ -894,11 +894,24 @@ Settled by the user on 2026-10-22 unless marked. One line each.
     for work start. It still refuses an untrusted folder (`009` test 2), and a
     trust prompt in every new worktree is not viable. Revisit if Claude Code
     adds a CLI way to trust a folder.
-15. **The leader chooses each run's session ID** (owner's brief for the
-    `001`-`004` revision, 2026-11-28; fact from `009`). `002` makes a UUID,
+15. **The leader chooses each run's session ID** (owner, 2026-11-28; first
+    drafted in the brief for the `001`-`004` revision, then confirmed by the
+    owner; fact from `009`). `002` makes a UUID,
     writes it into `status.json`, and passes `-p --session-id <uuid>`. The JSON
     result reports the same ID. Replaces decision 6, which `--bg` forced.
     Closes open question 11.
+16. **`stopped` means the last turn exited non-zero, or left no JSON result**
+    (owner, 2026-11-28). Confirms the meaning `001` proposed. A turn killed
+    with `kill` is `stopped` (`002` item 6).
+17. **Under `-p`, the child's report block picks `waiting` or `finished`**
+    (owner, 2026-11-28; closes open question 5). After a clean exit, read the
+    `Status:` line of the report block in the last turn's `result` text:
+    - `done` gives `finished`.
+    - `blocked` or `needs-decision` gives `waiting`.
+    - No report block gives `waiting`.
+
+    `003` implements this rule. Effect: a run reaches `finished` only when
+    the child reports `done`.
 
 ## Open questions
 
@@ -929,18 +942,20 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
 4. ~~Which channel carries replies?~~ **Answered by decision 13:**
    `claude -p -r <id>` with the run's `--settings` file. Original options: a
    file in the run directory, or `SendMessage` to the child.
-5. **When is a run finished?** The `Stop` hook fires every time the child stops,
+5. ~~When is a run finished?~~ **Answered by decision 17.** The `Stop` hook fires every time the child stops,
    including when it stops to ask. `status.json` needs a way to tell "waiting"
    from "done". Under decision 13 the same question applies to a `-p` process
    that exits: it exits both when it finishes and when it stops to ask.
    **Partly answered** (`009`, 2.1.332): under `--bg`, the `claude agents`
    `state` field (`blocked` / `done`) answers it. Under `-p` there is no
-   `state`, and the process exits either way. Still open for work start, which
-   uses `-p` (decisions 13 and 14). Gates `003` and `004`'s question display.
-   **Candidate, not decided:** the interim leader procedure already makes
-   every brief end with a report block whose `Status:` line is `done`,
-   `blocked` or `needs-decision`. The rule could read that line from the last
-   turn's `result`: `done` gives `finished`, the others give `waiting`.
+   `state`, and the process exits either way. That left it open for work start,
+   which uses `-p` (decisions 13 and 14). It gated `003` and `004`'s question
+   display.
+   The interim leader procedure already makes every brief end with a report
+   block whose `Status:` line is `done`, `blocked` or `needs-decision`.
+   **Moved to decision 17** (owner, 2026-11-28): read that line from the last
+   turn's `result`. `done` gives `finished`; the others, or no block, give
+   `waiting`.
 6. **How long does the run directory live?** Delete it with the worktree, or
    keep logs for debugging until the user clears them.
 7. **Does `claudeMdExcludes` through `--settings` hold for `--bg` and for
