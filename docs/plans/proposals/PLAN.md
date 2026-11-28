@@ -118,6 +118,7 @@ In build order. Tasks carried from `mail` keep a pointer to their old number;
 | 006 | the leader skill | todo |
 | 007 | acceptance tests (from `mail` `007`, rewritten) | todo |
 | 008 | graduate the durable decisions into `DESIGN.md` (from `mail` `009`) | todo |
+| 009 | need: a cross-repo priority order, with reasons, as input to the leader — place in build order not yet decided | todo |
 
 ### 001 — proposal storage
 
@@ -255,6 +256,67 @@ Carried from `mail` `009`. Per `docs/plans/README.md`, a decision left only in
 a plan is one the next effort re-litigates. Candidates are under **Decisions**.
 The transferable ones go to the second-brain as lessons, linking here as
 evidence.
+
+### 009 — need: a cross-repo priority order
+
+Filed 2026-11-27 from the workspace leader's triage task `de4969`. This task
+records a need. It does not design or build anything. Its place in the build
+order is not decided: it is listed last only because it was filed last.
+
+**Owner decision (2026-11-27).** Hand this to `proposals`. Do not build an
+interim file in a workspace. Today the owner approves every brief, so the order
+is decided one choice at a time. There is no urgency.
+
+**What exists today.**
+
+- Inside one repo, curated tasks set the order: the priority-ordered list in
+  each status folder's `README.md`, the optional `--priority` field, and subtask
+  `NNNN` numbers. Some repos also keep a master `PLAN.md` with an "Order, and
+  why" section (example: this repo's [`PLAN.md`](../../../PLAN.md)).
+- At the workspace level, `make replan` projects each repo's task state into a
+  plan with no model call. `daily-plan-summary.md` aggregates those plans. This
+  reports order; it does not decide it (`DESIGN.md` §8.3b).
+
+**The gap.**
+
+- Nothing ranks one repo's top task against another repo's.
+- The reason for a cross-repo choice is not written down anywhere.
+- The leader (efforts `proposals` and [`dispatch`](../dispatch/PLAN.md)) will
+  choose what to dispatch. It needs this order and its reasons as input.
+
+**Proposed direction (not decided).**
+
+- Keep the decision with the user. A model must not invent priorities, for the
+  same reason as `DESIGN.md` §8.3b.
+- Write a short "Order, and why" list in the workspace's own plan
+  (`.workspace/daily-plans/_workspace/daily-plan.md`), in the same form as a
+  master `PLAN.md`: one line per repo or effort, with the reason.
+- Check how this interacts with `replan.sh`, which rewrites plan sections above
+  `## Notes`. The list must survive a replan.
+
+**Overlap with the second brain** (added 2026-11-27 by the leader). The owner's
+second brain already holds a life-level order: `vault/dashboard-index.md`,
+Software track ("infrastructure before the anchor: restore `replan.sh`, then
+`create-ai-builder`"). A workspace-level order covers only the order of repos
+inside that track. The design must say how the two relate, so that they do not
+contradict each other.
+
+**Open questions.**
+
+1. Does the list live in the `_workspace` plan, or in a separate durable file?
+   Plans are single-day scope; a priority order may outlive a day.
+2. Is this part of the `proposals` effort (a proposal carries a target and a
+   reason it comes first), or a separate effort in `create-git-workspace`?
+3. Does `personal-workspace` need the same thing, or only `dev-workspace`?
+
+**Related:** [`dispatch/PLAN.md`](../dispatch/PLAN.md),
+`leader-migration/leader-rules.md` (in the workspace).
+
+**Done when.** The user has answered the three open questions and the
+dashboard overlap. The answers are written into **Decisions**, and the build
+work, if any, is filed as its own task.
+
+**Out:** no code, no new workspace files, no design decisions in this task.
 
 ## Decisions
 
