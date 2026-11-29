@@ -48,16 +48,19 @@ and work start (this effort).
 _Rewritten wholesale by `/wrap` at the end of each session — state, not a log.
 Never append a new dated entry; overwrite._
 
-- **current task** — none in flight. `001` done on 2026-11-28: the run
-  directory, the `/.workspace/runs/` re-ignore, and the `status.json` schema in
-  `template/workspace/scripts/_runs_lib.py`. Tests: suite section `8r`.
-- **next concrete step** — **build `002`**: the launch. It imports
-  `_runs_lib.py` for the record (`new_status`, `write_status`, `run_id`,
-  `child_name`) and must not restate a field. Step 1 waits on **`dogfood`
-  `12`** and open question 1. `12`'s design is already decided there as
-  option (a) scoped; do not re-derive it. Read `25` phase 1 alongside it.
-  Decisions 16 and 17 settled `stopped` and the `waiting`/`finished` rule;
-  `003` still needs the hook-merge check.
+- **current task** — `002`, in progress. `001` done on 2026-11-28 (suite
+  section `8r`). `002` step 3 built on 2026-11-28: the parent-instruction
+  lister (also `dogfood` `32`'s) and the run's `settings.json` writer, in
+  `template/workspace/scripts/_instructions_lib.py` and
+  `parent-instructions.py`. Tests: suite section `8s`.
+- **next concrete step** — `002` steps 2, 4 and 5: the turn script,
+  `--session-id`, and the background launch. They import `_runs_lib.py`
+  (`new_status`, `write_status`, `run_id`, `child_name`) and
+  `write_run_settings`, and must not restate a field. Step 1 waits on
+  **`dogfood` `12`** and open question 1. `12`'s design is already decided
+  there as option (a) scoped; do not re-derive it. Read `25` phase 1
+  alongside it. `003` still needs the hook-merge check. Reading `keep` from
+  `config.yml` waits on `dogfood` `32` open question 3.
 - **files mid-edit** — none.
 - **uncommitted / unpushed** — none uncommitted; not pushed.
 - **open questions** — see **Open questions**. Question 1 no longer gates the
@@ -144,7 +147,7 @@ canonical status lives in their own files, not here.
 | `dogfood` [`25`](../dogfood/25-worktree-divergence-is-invisible-debt.md) | divergence measurement, phase 1 only | see `25` |
 | `dogfood` [`32`](../dogfood/32-child-sessions-skip-parent-instructions.md) | child sessions skip the instruction files above them: the lister, and the untracked settings for user-opened tabs | see `32` |
 | 001 | the run directory and its `status.json` schema — schema in `template/workspace/scripts/_runs_lib.py` | done |
-| 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — **next**; step 1 gated by open question 1 | todo |
+| 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — **next**; step 3 (lister and `settings.json`) built 2026-11-28; step 1 gated by open question 1 | todo |
 | 003 | the `Stop` hook that writes `status.json` — gated by the hook-merge check; implements decision 17 | todo |
 | 004 | status, questions, and replies: `status.json` as the record, `claude agents` as the live view | todo |
 | 005 | end of run: branch for review, worktree removal after merge | todo |
@@ -558,6 +561,20 @@ Given a target repo and a task ID, the leader:
    worktree and `/`, minus the `keep` list. No hardcoded paths. A worktree
    session also applies the main checkout's untracked `settings.local.json`
    (`dogfood` `32` fact 13); the launch does not rely on that file.
+
+   **Built 2026-11-28** (suite section `8s`):
+   - Lister: `parent_instruction_files` in
+     [`template/workspace/scripts/_instructions_lib.py`](../../../template/workspace/scripts/_instructions_lib.py).
+     It also lists `.claude/rules/` subfolders, resolves the start to its
+     physical path, and skips `~/.claude/rules/` at `$HOME`.
+   - Writer: `write_run_settings` in the same file. It writes
+     `<run>/settings.json` with `claudeMdExcludes` only, through
+     `_runs_lib.write_atomic`. The `Stop` hook key stays out until `003`:
+     an empty `hooks` could replace the child's hooks if they do not merge.
+   - CLI: `parent-instructions.py list <dir>` and
+     `parent-instructions.py run-settings --run <id> --start <worktree>`.
+   - `keep` is passed as absolute `--keep` paths. Reading it from
+     `config.yml` waits on `dogfood` `32` open question 3.
 4. Makes a UUID and writes it into `status.json` as `session_id`, before the
    process starts (decision 15).
 5. Starts turn 1 in the background through the turn script, and returns at

@@ -53,6 +53,7 @@ EXPECTED_TRACKED="\
 .workspace/prompts/per-repo.md
 .workspace/prompts/polish.md
 .workspace/repos.yml
+.workspace/scripts/_instructions_lib.py
 .workspace/scripts/_repos_edit.py
 .workspace/scripts/_runs_lib.py
 .workspace/scripts/_status_lib.py
@@ -67,6 +68,7 @@ EXPECTED_TRACKED="\
 .workspace/scripts/lib.sh
 .workspace/scripts/mute-repo.py
 .workspace/scripts/new-work.py
+.workspace/scripts/parent-instructions.py
 .workspace/scripts/pull.sh
 .workspace/scripts/render-readme.py
 .workspace/scripts/replan.sh
@@ -2417,6 +2419,119 @@ s["state"] = "done"; R.write_status(sys.argv[2], s)' \
 }
 
 # ---------------------------------------------------------------------------
+# 8s. The parent-instruction lister and the run's settings.json (dispatch 002
+#     step 3, dogfood 32's lister)
+#
+# The lister walks from a child's parent up to / and lists every CLAUDE.md,
+# CLAUDE.local.md and .claude/rules/**/*.md, minus `keep`, never the user's
+# global ~/.claude/ files. The fixture sits inside the real tree, so the real
+# ancestors (this repo's CLAUDE.md and above) are listed too: the exact checks
+# look only at paths under the fixture root, and a second check proves the
+# lister also finds the real ancestors it was never told about.
+# ---------------------------------------------------------------------------
+test_parent_instructions() {
+  section "8s. Parent-instruction lister and run settings.json (dispatch 002 step 3)"
+  local ws; ws=$(new_ws ws-instr)
+  local S="$ws/.workspace/scripts"
+  local fx="$SANDBOX/instr-fx"
+  rm -rf "$fx"
+  local home="$fx/home" umb="$fx/home/src/umbrella"
+  local w="$umb/ws" child="$umb/ws/child"
+  mkdir -p "$home/.claude/rules" "$umb/.claude/rules/sub" "$w/.claude/rules" \
+           "$child/.claude/rules" "$child/sub" "$w/other"
+  echo g > "$home/.claude/CLAUDE.md"          # global: never listed
+  echo g > "$home/.claude/rules/global.md"    # global: never listed
+  echo h > "$home/CLAUDE.md"                  # a plain parent at ~: listed
+  echo l > "$home/src/CLAUDE.local.md"
+  echo u > "$umb/CLAUDE.md"                   # on the keep list below
+  echo r > "$umb/.claude/rules/r.md"
+  echo d > "$umb/.claude/rules/sub/deep.md"
+  echo t > "$umb/.claude/rules/notes.txt"     # not .md: not listed
+  echo w > "$w/CLAUDE.md"
+  echo o > "$w/other/CLAUDE.md"               # a sibling, not a parent
+  echo c > "$child/CLAUDE.md"                 # the child's own files
+  echo c > "$child/CLAUDE.local.md"
+  echo c > "$child/.claude/rules/own.md"
+  echo c > "$child/sub/CLAUDE.md"
+
+  local fxr; fxr=$(cd "$fx" && pwd -P)
+  # under_fx — the lister's output under the fixture, relative to it.
+  under_fx() { grep "^$fxr/" | sed "s|^$fxr/||"; }
+  local want="home/src/umbrella/ws/CLAUDE.md
+home/src/umbrella/.claude/rules/r.md
+home/src/umbrella/.claude/rules/sub/deep.md
+home/src/CLAUDE.local.md
+home/CLAUDE.md"
+
+  local out rc
+  out=$(HOME="$home" python3 "$S/parent-instructions.py" list "$child" --keep "$umb/CLAUDE.md" 2>&1); rc=$?
+  assert_eq "the lister exits 0" "0" "$rc"
+  assert_eq "lists each parent file nearest first, minus keep and the global files" \
+    "$want" "$(printf '%s\n' "$out" | under_fx)"
+  assert_no_grep "...never ~/.claude/CLAUDE.md or ~/.claude/rules/" '/home/\.claude/' <(printf '%s\n' "$out")
+  assert_no_grep "...never the child's own files" '/ws/child/' <(printf '%s\n' "$out")
+  local real_parent; real_parent=$(cd "$GEN_ROOT" && pwd -P)/CLAUDE.md
+  assert_grep "...and the real ancestors above the fixture (no fixed root)" \
+    "^$real_parent\$" <(printf '%s\n' "$out")
+
+  out=$(HOME="$home" python3 "$S/parent-instructions.py" list "$child" 2>&1)
+  assert_grep "without keep, the umbrella CLAUDE.md is listed" \
+    "^$fxr/home/src/umbrella/CLAUDE.md\$" <(printf '%s\n' "$out")
+
+  # ~ moves with $HOME, not with a fixed path: with HOME elsewhere, the
+  # fixture's .claude/rules/ at home/ is an ordinary parent folder again.
+  out=$(HOME="$SANDBOX/no-such-home" python3 "$S/parent-instructions.py" list "$child" 2>&1)
+  assert_grep "with another HOME, home/.claude/rules/ is a plain parent" \
+    "^$fxr/home/\.claude/rules/global\.md\$" <(printf '%s\n' "$out")
+
+  # Moving the tree moves the list: nothing above the start is assumed.
+  local fx2="$SANDBOX/instr-fx-moved/deeper"
+  rm -rf "$SANDBOX/instr-fx-moved"; mkdir -p "$fx2"; cp -R "$fx/home" "$fx2/"
+  local fx2r; fx2r=$(cd "$fx2" && pwd -P)
+  out=$(HOME="$fx2/home" python3 "$S/parent-instructions.py" list "$fx2/home/src/umbrella/ws/child" \
+        --keep "$fx2/home/src/umbrella/CLAUDE.md" 2>&1)
+  assert_eq "a moved tree gives the same list, relative to its new place" \
+    "$want" "$(printf '%s\n' "$out" | grep "^$fx2r/" | sed "s|^$fx2r/||")"
+
+  # A start through a symlink lists by the physical path (dogfood 32 fact 5).
+  ln -sfn "$child" "$SANDBOX/instr-link"
+  out=$(HOME="$home" python3 "$S/parent-instructions.py" list "$SANDBOX/instr-link" --keep "$umb/CLAUDE.md" 2>&1)
+  assert_eq "a symlinked start lists the physical parents" "$want" "$(printf '%s\n' "$out" | under_fx)"
+
+  assert_fails "a relative keep entry is refused" \
+    python3 "$S/parent-instructions.py" list "$child" --keep CLAUDE.md
+  assert_fails "a missing start directory is refused" \
+    python3 "$S/parent-instructions.py" list "$fx/no-such-dir"
+  local fixed
+  fixed=$(grep -nE "['\"](/Users|/home/|/root|~/)" "$S/_instructions_lib.py" "$S/parent-instructions.py")
+  assert_empty "the lister holds no hardcoded path" "$fixed"
+
+  # The writer: <run>/settings.json from _runs_lib's run directory.
+  local rid="2026-11-28-childrepo-31" rd="$ws/.workspace/runs/2026-11-28-childrepo-31"
+  out=$(HOME="$home" python3 "$S/parent-instructions.py" run-settings --run "$rid" \
+        --start "$child" --keep "$umb/CLAUDE.md" 2>&1); rc=$?
+  assert_eq "run-settings exits 0" "0" "$rc"
+  assert_eq "...and writes the run directory's settings.json" "$rd/settings.json" "$out"
+  local listed
+  listed=$(HOME="$home" python3 "$S/parent-instructions.py" list "$child" --keep "$umb/CLAUDE.md")
+  local got
+  got=$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+print(" ".join(sorted(d)))
+print("\n".join(d["claudeMdExcludes"]))' "$rd/settings.json" 2>&1)
+  assert_eq "settings.json holds claudeMdExcludes only (the Stop hook is 003s), equal to the list" \
+    "claudeMdExcludes
+$listed" "$got"
+  assert_no_file "...and writes no status.json (that record is the launch's)" "$rd/status.json"
+  assert_empty "...and leaves no temporary file" "$(find "$rd" -maxdepth 1 -name '.settings.*')"
+  assert_empty "...and the run directory stays out of the wrapper index" \
+    "$(git -C "$ws" status --porcelain)"
+  assert_fails "run-settings refuses a bad run ID" \
+    python3 "$S/parent-instructions.py" run-settings --run ../x --start "$child"
+}
+
+# ---------------------------------------------------------------------------
 # 9. Push round-trip against a LOCAL bare remote (no network)
 # ---------------------------------------------------------------------------
 test_local_remote() {
@@ -2584,6 +2699,7 @@ main() {
   test_routine_sync
   test_per_repo_replan
   test_run_directory
+  test_parent_instructions
   test_local_remote
   test_github_remote
 

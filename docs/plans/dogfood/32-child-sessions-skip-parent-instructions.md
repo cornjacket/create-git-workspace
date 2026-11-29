@@ -106,6 +106,20 @@ both read its output. The generator does not know what sits above a workspace,
 so the lister uses **no hardcoded paths**. Whichever of this task and `dispatch`
 `002` starts first builds the lister. The other reuses it.
 
+**The lister is built** (2026-11-28, through `dispatch` `002` step 3; suite
+section `8s`). It is `parent_instruction_files` in
+`template/workspace/scripts/_instructions_lib.py`, with the CLI
+`parent-instructions.py list <dir> [--keep PATH]...`. This task's writers
+(steps 1-4 below) reuse it; none of them is built yet. Details:
+
+- It lists `.claude/rules/**/*.md`, so subfolders of `rules/` count.
+- It resolves the start directory to its physical path (fact 5).
+- It finds `~` through `$HOME`. At `~` it skips `.claude/rules/`, and it
+  never looks at `<dir>/.claude/CLAUDE.md`, so the global files never appear.
+  `~/CLAUDE.md` is listed (open question 1's note).
+- `keep` arrives as absolute paths. How `config.yml` names an entry is still
+  open question 3, so nothing reads `config.yml` yet.
+
 ## This task: tabs the user opens directly, and the leader
 
 1. `add-repo.py` and `bootstrap.sh` write `claudeMdExcludes` into each child's

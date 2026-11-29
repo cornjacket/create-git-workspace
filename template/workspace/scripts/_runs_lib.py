@@ -187,25 +187,34 @@ def write_status(rdir, status):
     The temporary file is unique per writer and sits in the run directory, so
     os.replace() stays on one filesystem and two writers never share a temp
     file. Returns the path written."""
-    rdir = Path(rdir)
     status = dict(status, updated_at=now_iso())
     validate(status)
-    rdir.mkdir(parents=True, exist_ok=True)
     body = json.dumps({n: status[n] for n in FIELD_NAMES}, indent=2) + "\n"
-    fd, tmp = tempfile.mkstemp(dir=rdir, prefix=".status.", suffix=".tmp")
+    return write_atomic(rdir, STATUS_FILE, body)
+
+
+def write_atomic(rdir, name, body):
+    """Write text `body` to `<rdir>/<name>` atomically; create `rdir` if needed.
+
+    The temporary file is `.<stem>.*.tmp` in `rdir` itself, so os.replace()
+    stays on one filesystem. Every file in the run directory is written this
+    way. Returns the path written."""
+    rdir = Path(rdir)
+    rdir.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=rdir, prefix=f".{Path(name).stem}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w") as fh:
             fh.write(body)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, rdir / STATUS_FILE)
+        os.replace(tmp, rdir / name)
     except BaseException:
         try:
             os.unlink(tmp)
         except FileNotFoundError:
             pass
         raise
-    return rdir / STATUS_FILE
+    return rdir / name
 
 
 def read_status(rdir):
