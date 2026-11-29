@@ -1209,6 +1209,9 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
     (2026-11-28): the turn script records each exit, and `003` keeps only the
     turn-end mark and the `waiting`/`finished` rule. Whether that justifies a
     hook at all is still open; decision 4 keeps it until the owner changes it.
+    **Merge half answered** (2.1.332, 2026-11-28, `003` step 1): `--settings`
+    hooks merge with the child's own; both `Stop` hooks ran on `-p` and on
+    `-p -r`. Injecting the hook disables nothing in the child.
 11. **How does a `-p` launch yield its session ID?** Candidates: `-p` with
     `--session-id <uuid>` chosen by the leader (refused only by `--bg` so far),
     or the ID read from `--output-format json`. Unchecked on 2.1.327.
@@ -1308,8 +1311,21 @@ Full list in [`dogfood` `32`](../dogfood/32-child-sessions-skip-parent-instructi
   question 11.
 - `attach`, and what a `--bg` session does after it finishes: moot for work
   start since decision 13.
-- Whether hooks from `--settings` merge with the child's own hooks or replace
-  them. Decides `003`.
+- ~~Whether hooks from `--settings` merge with the child's own hooks or
+  replace them.~~ They merge (2.1.332, below). Decides `003`.
+
+**Found 2026-11-28** (2.1.332, `003` step 1; a throwaway git repo under
+`mktemp -d`, removed afterwards with its transcript and project folder):
+
+- **`--settings` hooks merge with the child's own hooks.** The repo's
+  `.claude/settings.json` had a `Stop` hook that wrote one marker file. The
+  `--settings` file had a `Stop` hook that wrote a second one. Both ran once on
+  a `-p --session-id` turn, and both ran again on a `-p -r` turn.
+- The child's project hooks run under `-p` in a folder that was never trusted.
+- The `Stop` hook input is JSON on stdin with `session_id`, `transcript_path`,
+  `cwd`, `hook_event_name` (`Stop`), `stop_hook_active`, `permission_mode` and
+  `last_assistant_message`. The last field holds the final assistant text, so
+  the hook can read the report block without parsing the transcript.
 
 ## Done when
 
