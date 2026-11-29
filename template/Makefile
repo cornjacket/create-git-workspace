@@ -9,6 +9,7 @@ SCRIPTS := .workspace/scripts
 
 .PHONY: help guide status bootstrap guard hook hook-check readme readme-check replan \
         new-work run run-dry aggregate pull add-repo delete-repo mute-repo \
+        add-worktree remove-worktree \
         routine-registered routine-check routine-flags inject-kernel kernel-check \
         kernel-opt-out kernel-opt-in
 
@@ -73,6 +74,13 @@ delete-repo: ## unregister a repo, refusing a dirty/unpushed checkout   ARGS="<n
 
 mute-repo: ## quiet a repo in the rollup   ARGS="<name> [--skip|--unmute]"
 	@python3 $(SCRIPTS)/mute-repo.py $(ARGS)
+
+# Work start's short-lived worktree (dispatch decision 18): one branch per run.
+add-worktree: ## make + register a short-lived worktree on a new branch   ARGS="<repo> <branch> [--base REF]"
+	@python3 $(SCRIPTS)/add-worktree.py $(ARGS)
+
+remove-worktree: ## remove a worktree + its entry, keeping the branch   ARGS="<name>"
+	@python3 $(SCRIPTS)/remove-worktree.py $(ARGS)
 
 # Phase two of registration: the repo is in the routine's `sources`.
 #

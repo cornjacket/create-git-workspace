@@ -121,6 +121,21 @@ so its comments and ordering survive.
   `report_inactivity: false` (default: stays tracked, just stops appearing on
   days it did not move) and `--skip`, which sets `enabled: false` and drops it
   from the run entirely. `--unmute` restores both.
+- **`add-worktree.py <repo> <branch> [--base REF]`** — make a **short-lived**
+  worktree of a registered `type: standard` repo, on a **new** branch, and
+  register it as `type: worktree` with `parent_repo_path`. One branch per run:
+  an existing branch is refused. The entry name and path default to
+  `<repo>-<branch>`, with `/` made `-` (`work/31` → `alpha-work-31`), on the
+  workspace floor. The entry is `enabled: false`, so the daily run skips it:
+  no `UNAVAILABLE` row remotely, no `routine_registered` debt, and no second
+  copy of the branch's history in the rollup. Its work reaches the rollup once,
+  under the parent, after the merge. `make status` and `guard.sh` still cover it.
+- **`remove-worktree.py <name>`** — `git worktree remove` from the parent, then
+  drop the entry. It **refuses** a dirty worktree. It **keeps the branch**: the
+  commits live in the parent repo, so nothing committed is lost. If the folder
+  is already gone, it drops only the entry. On a new machine, `bootstrap.sh`
+  replays the entry only if the branch exists there or on the remote; if not,
+  it prints an `ERROR` line and goes on.
 
 `repos.yml` entries also carry `priority`, which orders the "At a glance" table
 in `daily-plan-summary.md`, and `description` — one line of "what is this repo",

@@ -21,6 +21,7 @@ exactly one copy to keep correct.
 
 - **Never hand-edit `.workspace/repos.yml`.** It is a lockfile the verbs
   (`add-repo.py` / `delete-repo.py` / `mute-repo.py` / `routine-registered.py` /
+  `add-worktree.py` / `remove-worktree.py` /
   `inject-kernel.py --opt-out|--opt-in`) maintain and
   `bootstrap.sh` replays onto a new machine.
 - **Never hand-write `summary.md` or `daily-plan-summary.md`.** They are runtime
@@ -40,6 +41,7 @@ make status | bootstrap | guard        the checkouts
 make run | run-dry | new-work | aggregate   the status pipeline
 make pull                              fast-forward onto the routine's output
 make add-repo|delete-repo|mute-repo ARGS="…"   membership
+make add-worktree|remove-worktree ARGS="…"   a short-lived worktree, one branch per run
 make routine-registered ARGS="…" | routine-check   phase two of registration
 make inject-kernel | kernel-check      the child commit kernel
 make kernel-opt-out|kernel-opt-in ARGS="<name>"   skip the kernel, or stop skipping

@@ -58,6 +58,7 @@ EXPECTED_TRACKED="\
 .workspace/scripts/_runs_lib.py
 .workspace/scripts/_status_lib.py
 .workspace/scripts/add-repo.py
+.workspace/scripts/add-worktree.py
 .workspace/scripts/aggregate-plans.py
 .workspace/scripts/bootstrap.sh
 .workspace/scripts/daily.sh
@@ -70,6 +71,7 @@ EXPECTED_TRACKED="\
 .workspace/scripts/new-work.py
 .workspace/scripts/parent-instructions.py
 .workspace/scripts/pull.sh
+.workspace/scripts/remove-worktree.py
 .workspace/scripts/render-readme.py
 .workspace/scripts/replan.sh
 .workspace/scripts/routine-registered.py
@@ -2532,6 +2534,150 @@ $listed" "$got"
 }
 
 # ---------------------------------------------------------------------------
+# 8t. Work start's short-lived worktree verb (dispatch 002 step 1, decision 18)
+#
+# add-worktree.py makes a worktree of a registered standard repo on a NEW
+# branch and registers a `type: worktree`, `enabled: false` entry.
+# remove-worktree.py removes it from the parent and drops the entry, refuses a
+# dirty worktree, and keeps the branch. The entry must stay out of the daily
+# run (dogfood 12's three problems) and inside status and guard.sh.
+# ---------------------------------------------------------------------------
+test_worktree_verbs() {
+  section "8t. Short-lived worktree verb (dispatch 002 step 1)"
+  local ws; ws=$(new_ws ws-wt)
+  local S="$ws/.workspace/scripts" Y="$ws/.workspace/repos.yml"
+  local bare="$SANDBOX/origin-wt.git"
+  bare_origin "$bare"
+  python3 "$S/add-repo.py" "$bare" --name alpha >/dev/null 2>&1
+  git -C "$ws/alpha" add -A
+  git -C "$ws/alpha" -c user.email="$TEST_AUTHOR" -c user.name=Dev \
+    commit -qm "docs(claude): commit-discipline kernel"
+  git -C "$ws/alpha" push -q origin main
+  local header_before; header_before=$(grep -c '^#' "$Y")
+  local sources_before
+  sources_before=$(cd "$S" && python3 -c 'import _status_lib as L; print(L.expected_sources())')
+
+  # --- create + register ---
+  local out rc
+  out=$(python3 "$S/add-worktree.py" alpha work/31 2>&1); rc=$?
+  assert_eq "add-worktree exits 0" "0" "$rc"
+  local wt="$ws/alpha-work-31"
+  if [ -f "$wt/.git" ]; then ok "...makes a linked worktree (its .git is a file)"
+  else bad "...makes a linked worktree (its .git is a file)" "$out"; fi
+  assert_eq "...on the new branch" "work/31" "$(git -C "$wt" rev-parse --abbrev-ref HEAD)"
+  assert_eq "...started from the parent's registered branch" \
+    "$(git -C "$ws/alpha" rev-parse main)" "$(git -C "$wt" rev-parse HEAD)"
+  local got
+  got=$(cd "$S" && python3 -c '
+import _status_lib as L
+r = next(r for r in L.load_repos() if r["name"] == "alpha-work-31")
+print(r["path"], r["type"], r["branch"], r["parent_repo_path"], r["enabled"])')
+  assert_eq "...and registers a type: worktree entry with parent_repo_path, enabled: false" \
+    "alpha-work-31 worktree work/31 alpha False" "$got"
+  assert_eq "repos.yml comments survive the edit" "$header_before" "$(grep -c '^#' "$Y")"
+  assert_no_file "...and seeds no plan slot (the daily run skips it)" \
+    "$ws/.workspace/daily-plans/alpha-work-31"
+
+  # --- refusals on create ---
+  local before; before=$(file_hash "$Y")
+  assert_fails "add-worktree refuses an existing branch (one branch per run)" \
+    python3 "$S/add-worktree.py" alpha work/31 --name other
+  assert_fails "add-worktree refuses an unregistered repo" \
+    python3 "$S/add-worktree.py" nosuch work/1
+  assert_fails "add-worktree refuses a worktree entry as the parent" \
+    python3 "$S/add-worktree.py" alpha-work-31 work/2
+  assert_fails "add-worktree refuses a bad base, and" \
+    python3 "$S/add-worktree.py" alpha work/3 --base no-such-ref
+  assert_eq "...no refusal touched repos.yml" "$before" "$(file_hash "$Y")"
+  assert_no_file "...or left a worktree behind" "$ws/alpha-work-3"
+
+  # --- make lists both verbs ---
+  out=$(make -C "$ws" 2>&1)
+  assert_grep "make (no target) lists add-worktree" 'add-worktree' <(printf '%s\n' "$out")
+  assert_grep "make (no target) lists remove-worktree" 'remove-worktree' <(printf '%s\n' "$out")
+
+  # --- dogfood 12's three problems: the daily run skips the entry ---
+  # A routine makes the gate live: alpha's flag is false, so alpha is pending,
+  # and the worktree must not be pending beside it.
+  printf 'routine_url: https://claude.ai/code/routines/trig_TEST\n' >> "$ws/.workspace/config.yml"
+  got=$(cd "$S" && python3 -c '
+import _status_lib as L
+print(" ".join(r["name"] for r in L.enabled_repos()))
+print(" ".join(r["name"] for r in L.routine_pending()))
+print(L.expected_sources())
+print(" ".join(e["name"] for e in L.gather_report(today="2026-11-28")))')
+  assert_eq "the rollup, routine gate and sources list skip the worktree" \
+    "alpha
+alpha
+$sources_before
+alpha" "$got"
+  out=$(cd / && "$S/status.py" 2>&1)
+  assert_grep "status still shows the worktree row" '^alpha-work-31 +worktree +work/31 ' \
+    <(printf '%s\n' "$out")
+
+  # --- guard.sh protects it like any child ---
+  # git will not stage a file inside a nested checkout, so the slip that can
+  # happen is staging the worktree itself, as a gitlink.
+  git -C "$ws" add -f alpha-work-31 2>/dev/null
+  out=$(cd / && "$S/guard.sh" 2>&1); rc=$?
+  assert_eq "guard.sh refuses the worktree staged into the wrapper" "1" "$rc"
+  assert_grep "...and names its managed path" "managed repo 'alpha-work-31'" \
+    <(printf '%s\n' "$out")
+  git -C "$ws" rm -rq --cached alpha-work-31
+  echo hi > "$wt/new.txt"
+
+  # --- remove refuses a dirty worktree ---
+  before=$(file_hash "$Y")
+  assert_fails "remove-worktree refuses a dirty worktree" \
+    python3 "$S/remove-worktree.py" alpha-work-31
+  assert_file "...the worktree survives" "$wt/new.txt"
+  assert_eq "...and repos.yml is unchanged" "$before" "$(file_hash "$Y")"
+  rm -f "$wt/new.txt"
+
+  # --- bootstrap replay ---
+  out=$("$S/bootstrap.sh" 2>&1); rc=$?
+  assert_eq "bootstrap exits 0 with the worktree present" "0" "$rc"
+  assert_grep "...and skips it" 'skip +alpha-work-31 .*worktree already present' \
+    <(printf '%s\n' "$out")
+  # Same machine, folder lost: the local branch is still there to replay.
+  echo c > "$wt/c.txt"
+  git -C "$wt" add c.txt
+  git -C "$wt" -c user.email="$TEST_AUTHOR" -c user.name=Dev commit -qm "feat: run work"
+  local tip; tip=$(git -C "$wt" rev-parse HEAD)
+  git -C "$ws/alpha" worktree remove "$wt"
+  out=$("$S/bootstrap.sh" 2>&1); rc=$?
+  assert_eq "bootstrap re-adds a lost worktree from its branch" "0" "$rc"
+  assert_eq "...at the branch's commit" "$tip" "$(git -C "$wt" rev-parse HEAD 2>/dev/null)"
+  # New machine: the branch never left the first one. Bootstrap says so and goes on.
+  python3 "$S/add-worktree.py" alpha work/32 >/dev/null 2>&1
+  git -C "$ws/alpha" worktree remove "$ws/alpha-work-32"
+  git -C "$ws/alpha" branch -q -D work/32
+  out=$("$S/bootstrap.sh" 2>&1); rc=$?
+  assert_eq "bootstrap does not stop on a branch that is not there" "0" "$rc"
+  assert_grep "...it prints an ERROR for that entry" 'ERROR +alpha-work-32 .*not found' \
+    <(printf '%s\n' "$out")
+  assert_grep "...and finishes the replay" 'Bootstrap complete' <(printf '%s\n' "$out")
+
+  # --- remove ---
+  out=$(python3 "$S/remove-worktree.py" alpha-work-32 2>&1); rc=$?
+  assert_eq "remove-worktree drops an entry whose folder is gone" "0" "$rc"
+  assert_no_grep "...from repos.yml" 'name: alpha-work-32$' "$Y"
+  assert_fails "remove-worktree refuses a standard entry" \
+    python3 "$S/remove-worktree.py" alpha
+  out=$(python3 "$S/remove-worktree.py" alpha-work-31 2>&1); rc=$?
+  assert_eq "remove-worktree removes a clean worktree" "0" "$rc"
+  assert_no_file "...its folder" "$wt"
+  assert_no_grep "...its entry" 'name: alpha-work-31$' "$Y"
+  assert_no_grep "...and git's record of it" 'alpha-work-31' \
+    <(git -C "$ws/alpha" worktree list)
+  assert_eq "...and keeps the branch, with its commit" "$tip" \
+    "$(git -C "$ws/alpha" rev-parse --verify --quiet work/31)"
+  assert_eq "...leaving only the parent registered" "alpha" \
+    "$(cd "$S" && python3 -c 'import _status_lib as L; print(" ".join(r["name"] for r in L.load_repos()))')"
+  assert_eq "repos.yml comments survive the removals" "$header_before" "$(grep -c '^#' "$Y")"
+}
+
+# ---------------------------------------------------------------------------
 # 9. Push round-trip against a LOCAL bare remote (no network)
 # ---------------------------------------------------------------------------
 test_local_remote() {
@@ -2700,6 +2846,7 @@ main() {
   test_per_repo_replan
   test_run_directory
   test_parent_instructions
+  test_worktree_verbs
   test_local_remote
   test_github_remote
 

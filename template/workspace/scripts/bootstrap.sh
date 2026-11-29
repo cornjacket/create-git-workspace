@@ -51,9 +51,15 @@ while IFS=$'\t' read -r name type path branch parent url tags; do
     continue
   fi
   echo "  add    worktree $path ($branch) <- $parent"
-  # `git worktree add <path> <branch>` checks out an existing branch.
-  # For a brand-new branch, add -b: `git -C "$parent_dir" worktree add -b "$branch" "$dest"`.
-  git -C "$parent_dir" worktree add "$dest" "$branch"
+  # `git worktree add <path> <branch>` checks out an existing branch, or makes a
+  # tracking branch from origin/<branch>. A work-start branch (add-worktree.py)
+  # often exists only on the machine that made it, so on a new machine the add
+  # can fail. Report it and go on, like every other ERROR here: one missing
+  # branch must not stop the rest of the replay.
+  if ! git -C "$parent_dir" worktree add "$dest" "$branch"; then
+    echo "  ERROR  $name — branch '$branch' not found in '$parent' or its remote;" \
+         "remove the entry with remove-worktree.py, or fetch the branch" >&2
+  fi
 done < <(parse_repos)
 
 log "Bootstrap complete. Run .workspace/scripts/status.sh to verify."

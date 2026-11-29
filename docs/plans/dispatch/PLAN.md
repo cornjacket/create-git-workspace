@@ -50,22 +50,21 @@ Never append a new dated entry; overwrite._
 
 - **current task** — `002`, in progress. `001` done on 2026-11-28 (suite
   section `8r`). `002` step 3 built on 2026-11-28: the parent-instruction
-  lister (also `dogfood` `32`'s) and the run's `settings.json` writer, in
-  `template/workspace/scripts/_instructions_lib.py` and
-  `parent-instructions.py`. Tests: suite section `8s`.
+  lister and the run's `settings.json` writer (suite section `8s`). `002`
+  step 1 built on 2026-11-28 under decision 18: `add-worktree.py` and
+  `remove-worktree.py`, with `make` targets (suite section `8t`).
 - **next concrete step** — `002` steps 2, 4 and 5: the turn script,
   `--session-id`, and the background launch. They import `_runs_lib.py`
-  (`new_status`, `write_status`, `run_id`, `child_name`) and
-  `write_run_settings`, and must not restate a field. Step 1 waits on
-  **`dogfood` `12`** and open question 1. `12`'s design is already decided
-  there as option (a) scoped; do not re-derive it. Read `25` phase 1
-  alongside it. `003` still needs the hook-merge check. Reading `keep` from
-  `config.yml` waits on `dogfood` `32` open question 3.
+  (`new_status`, `write_status`, `run_id`, `child_name`),
+  `write_run_settings`, and `add-worktree.py`, and must not restate a field.
+  `005` uses `remove-worktree.py`; its "refuse an unmerged branch" rule is not
+  built (the verb keeps the branch instead). `25` phase 1 still feeds `005`.
+  `003` still needs the hook-merge check. Reading `keep` from `config.yml`
+  waits on `dogfood` `32` open question 3.
 - **files mid-edit** — none.
 - **uncommitted / unpushed** — none uncommitted; not pushed.
-- **open questions** — see **Open questions**. Question 1 no longer gates the
-  effort's *start*; it gates `12`'s shape. Decision 9 records what the promotion
-  settled.
+- **open questions** — see **Open questions**. Question 1 is answered by
+  decision 18.
 
 ## Why
 
@@ -556,6 +555,24 @@ Given a target repo and a task ID, the leader:
 
 1. Creates a worktree on a new branch through the work-start worktree verb,
    so `repos.yml` registers it (decisions 2, 8 and 18).
+
+   **Built 2026-11-28** (suite section `8t`):
+   - Create: `add-worktree.py <repo> <branch> [--base REF]`
+     (`make add-worktree`). It runs `git worktree add -b` from a registered
+     `type: standard` repo and registers a `type: worktree` entry with
+     `parent_repo_path`. It refuses an existing branch: one branch per run.
+   - Remove: `remove-worktree.py <name>` (`make remove-worktree`). It runs
+     `git worktree remove` from the parent, then drops the entry. It refuses a
+     dirty worktree and keeps the branch.
+   - Naming: the entry name and path are `<repo>-<branch>`, `/` made `-`, on
+     the workspace floor. The verb takes any new branch; the launch is
+     expected to pass `work/<task>`, as suite section `8r` already does.
+   - The entry is `enabled: false`. The daily run, the routine gate and the
+     `sources` list skip it, so `dogfood` `12`'s three problems do not arise.
+     `status` and `guard.sh` still cover it. Its work reaches the rollup once,
+     under the parent, after the merge.
+   - `bootstrap.sh` now reports a worktree whose branch is missing and goes
+     on, rather than stopping the replay.
 2. Creates the run directory (`001`) and writes `turns/1.prompt.md`.
 3. Runs `32`'s lister and writes `settings.json`: the `Stop` hook (`003`) and
    `claudeMdExcludes` (decisions 10 and 12). The lister lists every
