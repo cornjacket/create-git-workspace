@@ -13,7 +13,8 @@ started; it does not wait for the child.
   2. The run directory `.workspace/runs/<YYYY-MM-DD>-<repo>-<task>/`, with the
      prompt as `turns/1.prompt.md` (`001`).
   3. `settings.json`: the parent-instruction lister's `claudeMdExcludes`
-     for the worktree (decisions 10 and 12).
+     for the worktree (decisions 10 and 12), and the run's `Stop` hook
+     (`stop-hook.py`, `003`).
   4. A new UUID, written into `status.json` as the session ID before turn 1
      starts (decision 15).
   5. `run-turn.py --run <id> --turn 1`, detached in its own session, so it

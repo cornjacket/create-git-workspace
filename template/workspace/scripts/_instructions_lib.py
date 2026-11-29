@@ -43,7 +43,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from _runs_lib import SETTINGS_FILE, write_atomic  # noqa: E402
+from _runs_lib import SETTINGS_FILE, stop_hook_settings, write_atomic  # noqa: E402
 
 INSTRUCTION_FILES = ("CLAUDE.md", "CLAUDE.local.md")
 # `<dir>/.claude/CLAUDE.md`: listed in every parent folder except `~`, where it
@@ -107,14 +107,13 @@ def parent_instruction_files(start, keep=(), home=None):
             if str(p) not in kept and str(p.resolve()) not in kept]
 
 
-def run_settings(excludes):
-    """The run's `--settings` object.
+def run_settings(excludes, rdir):
+    """The run's `--settings` object: `claudeMdExcludes` and the `Stop` hook.
 
-    Holds `claudeMdExcludes` only. `003` adds the `Stop` hook here, under
-    "hooks". Until then the key stays OUT, not empty: whether `--settings`
-    hooks merge with the child's own hooks or replace them is `003`'s open
-    check, and an empty "hooks" must not risk replacing them."""
-    return {"claudeMdExcludes": list(excludes)}
+    The hook (`dispatch` 003) is `_runs_lib.stop_hook_settings(rdir)`.
+    `--settings` hooks merge with the child repo's own hooks (2.1.332, `003`
+    step 1), so adding it disables none of the child's hooks."""
+    return {"claudeMdExcludes": list(excludes), "hooks": stop_hook_settings(rdir)}
 
 
 def write_run_settings(rdir, start, keep=(), home=None):
@@ -123,5 +122,5 @@ def write_run_settings(rdir, start, keep=(), home=None):
     `rdir` comes from `_runs_lib.run_dir`. The launch calls this once; every
     later turn passes the same file (`dispatch` decision 12). Returns the path."""
     excludes = parent_instruction_files(start, keep=keep, home=home)
-    body = json.dumps(run_settings(excludes), indent=2) + "\n"
+    body = json.dumps(run_settings(excludes, rdir), indent=2) + "\n"
     return write_atomic(rdir, SETTINGS_FILE, body)

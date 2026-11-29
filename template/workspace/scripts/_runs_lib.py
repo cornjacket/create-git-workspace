@@ -6,6 +6,7 @@ child repo (`dispatch`). Each run gets a directory:
     .workspace/runs/<YYYY-MM-DD>-<repo>-<task>/
         status.json            the record (schema below)
         settings.json          the run's --settings file         (launch, 002)
+        hook.log               problems the Stop hook met        (Stop hook, 003)
         turns/<n>.prompt.md    the prompt for turn n              (launch, reply)
         turns/<n>.json         stdout of `claude -p --output-format json`
         turns/<n>.stderr       stderr of turn n
@@ -69,15 +70,18 @@ RUNS_DIR = WORKSPACE_DIR / "runs"
 STATUS_FILE = "status.json"
 SETTINGS_FILE = "settings.json"
 TURNS_DIR = "turns"
+HOOK_LOG = "hook.log"
 
-SCHEMA_VERSION = 1
+# 2 (dispatch 003): adds `hook_turn` and `hook_at`, the Stop hook's turn-end mark.
+SCHEMA_VERSION = 2
 
 # The run states. `001` reserves the names; the writers set them.
 #   running   a turn process is live.
 #   waiting   the last turn exited cleanly and the child is not done.
 #   finished  the last turn exited cleanly and the child reported `done`.
 #   stopped   the last turn exited non-zero, or left no JSON result.
-# The waiting/finished rule (plan decision 17) is the Stop hook's (`003`).
+# The waiting/finished rule (plan decision 17) is `report_state` below; the
+# Stop hook (`003`) applies it.
 RUNNING, WAITING, FINISHED, STOPPED = "running", "waiting", "finished", "stopped"
 STATES = (RUNNING, WAITING, FINISHED, STOPPED)
 
@@ -100,6 +104,8 @@ FIELDS = (
     ("pid",          _INT,  True),    # turn start; null at exit
     ("exit_code",    _INT,  True),    # turn exit; null while a turn runs
     ("result_file",  _STR,  True),    # turn exit: turns/<n>.json of the last turn
+    ("hook_turn",    _INT,  True),    # Stop hook: the last turn it marked; null before
+    ("hook_at",      _STR,  True),    # Stop hook: ISO 8601 time of that mark
     ("started_at",   _STR,  False),   # at launch: ISO 8601
     ("updated_at",   _STR,  False),   # every write: ISO 8601
 )
@@ -180,6 +186,8 @@ def new_status(*, repo, task, title, worktree, branch, session_id, turn=1,
         "pid": pid,
         "exit_code": None,
         "result_file": None,
+        "hook_turn": None,
+        "hook_at": None,
         "started_at": t,
         "updated_at": t,
     }
@@ -265,6 +273,20 @@ def state_of(status):
     return validate(status)["state"]
 
 
+# The report block's `Status:` values (plan decision 17).
+REPORT_DONE, REPORT_BLOCKED, REPORT_NEEDS_DECISION = "done", "blocked", "needs-decision"
+REPORT_STATUSES = (REPORT_DONE, REPORT_BLOCKED, REPORT_NEEDS_DECISION)
+
+
+def report_state(report_status):
+    """Decision 17: the state a clean turn end gives, from the report block.
+
+    `done` gives FINISHED. `blocked`, `needs-decision`, no report block
+    (None), or any other value gives WAITING. So a run is FINISHED only when
+    the child says `done`."""
+    return FINISHED if report_status == REPORT_DONE else WAITING
+
+
 def exit_state(current, exit_code, json_ok):
     """The state after a turn exits, given the state just before the write.
 
@@ -274,8 +296,9 @@ def exit_state(current, exit_code, json_ok):
 
     WAITING is the neutral state for a clean exit: it claims nothing, and the
     leader reads the result. Choosing FINISHED from the child's report block is
-    decision 17, the Stop hook's (`003`). The hook fires before the process
-    exits, so a state it set for this turn is kept."""
+    decision 17, which the Stop hook applies (`003`, `turn_ended`). The hook
+    fires before the process exits, so a state it set for this turn is kept.
+    A crash still gives STOPPED, whatever the hook set."""
     if exit_code != 0 or not json_ok:
         return STOPPED
     if current in (WAITING, FINISHED):
@@ -299,6 +322,65 @@ def turn_exited(rdir, turn, exit_code, json_ok):
                   result_file=result_file(turn))
     write_status(rdir, status)
     return status
+
+
+class HookSkipped(Exception):
+    """The Stop hook found a record it must not change. The message says why."""
+
+
+def turn_ended(rdir, session_id, state):
+    """The Stop hook's write: mark the end of the live turn, and set `state`.
+
+    `state` comes from `report_state`. The mark is `hook_turn` (the record's
+    current turn) and `hook_at`; `write_status` stamps `updated_at`. Raises
+    HookSkipped, and writes nothing, when:
+
+      * `session_id` is not the run's session (the hook was given to another
+        session), or
+      * no turn is live: `pid` is null, so the turn script is not running a
+        turn. A hook outside a turn the turn script runs must not move the
+        state; the turn script owns `stopped` and the exit record.
+
+    Returns the record written."""
+    if state not in (WAITING, FINISHED):
+        raise RunStatusError(f"the Stop hook sets waiting or finished, not {state!r}")
+    status = read_status(rdir)
+    if session_id != status["session_id"]:
+        raise HookSkipped(
+            f"session {session_id!r} is not this run's session {status['session_id']!r}")
+    if status["pid"] is None:
+        raise HookSkipped(f"no live turn (state {status['state']}, pid null)")
+    stamp = now_iso()
+    status.update(state=state, hook_turn=status["turn"], hook_at=stamp)
+    write_status(rdir, status)
+    return read_status(rdir)
+
+
+def hook_log(rdir, message):
+    """Append one line to `<rdir>/hook.log`. Never raises."""
+    try:
+        with open(Path(rdir) / HOOK_LOG, "a") as fh:
+            fh.write(f"{now_iso()} {message}\n")
+    except OSError:
+        pass
+
+
+STOP_HOOK_SCRIPT = Path(__file__).resolve().parent / "stop-hook.py"
+STOP_HOOK_TIMEOUT = 30  # seconds; the hook reads two small files at most
+
+
+def stop_hook_settings(rdir):
+    """The `hooks` value of a run's settings.json: one `Stop` hook.
+
+    The command names the script by absolute path, and the run directory by
+    absolute path, so it does not depend on the child's working directory.
+    `--settings` hooks merge with the child's own (2.1.332, `003` step 1), so
+    this adds a hook and disables none."""
+    import shlex
+    cmd = " ".join(shlex.quote(a) for a in (
+        "python3", str(STOP_HOOK_SCRIPT), "--run-dir", str(Path(rdir).resolve())))
+    return {"Stop": [{"hooks": [{"type": "command", "command": cmd,
+                                 "timeout": STOP_HOOK_TIMEOUT}]}]}
 
 
 def read_status(rdir):

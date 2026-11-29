@@ -31,10 +31,10 @@ What it does, in order:
         clean exit, state already waiting/finished          -> kept
 
      `waiting` is the NEUTRAL state for a clean exit. It claims nothing: the
-     leader must read the result. Picking `finished` from the child's report
-     block is decision 17, and that is `003`'s (the Stop hook). The hook fires
-     before the process exits, so if it already set a state for this turn,
-     this script keeps it.
+     leader must read the result. The Stop hook (`stop-hook.py`, `003`)
+     picks `waiting` or `finished` from the child's report block (decision
+     17). It fires before the process exits, so this script keeps the state
+     it set. A crash still gives `stopped`, whatever the hook set.
 
 THE EXIT CODE. A turn killed by a signal records 128 + the signal number, as a
 shell does (SIGTERM -> 143). A missing `claude` records 127.

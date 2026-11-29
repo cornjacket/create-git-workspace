@@ -9,7 +9,8 @@
 
   parent-instructions.py run-settings --run <run-id> --start <worktree> [--keep PATH]...
       Write .workspace/runs/<run-id>/settings.json: the run's --settings file,
-      with that list as claudeMdExcludes. The launch (dispatch 002) calls this.
+      with that list as claudeMdExcludes, and the run's Stop hook (003).
+      The launch (dispatch 002) calls this.
 
 --keep takes an absolute path and may repeat. Reading `keep` from config.yml
 waits on dogfood 32, open question 3 (how a keep entry names a file).
