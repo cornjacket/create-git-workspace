@@ -657,6 +657,22 @@ opt-in with `--live`):
   `.workspace/repos.yml` and the README roster; the launch prints the wrapper
   files it changed, so the leader commits them.
 
+**Live acceptance run** (2.1.332, 2026-11-28; `run-tests.sh --live`, one
+one-line prompt, a throwaway workspace under `mktemp -d`, removed afterwards).
+Each file above the worktree held a marker phrase; the child's own
+`CLAUDE.md` held another.
+
+| Done-when | Result |
+|---|---|
+| 1. `repos.yml` lists the worktree | pass |
+| 2. no trust prompt in the new worktree | pass: exit 0, a JSON result, and the transcript under the worktree's project folder |
+| 3. chosen `session_id` before turn 1 ends, equal to the JSON result's | pass |
+| 4. `claude agents --json` lists `child:<repo>:<task>` with that ID while it runs | pass |
+| 5. gone from `claude agents --json --all` after exit; exit record kept | pass: `waiting`, exit 0, `turns/1.json`, `pid: null` |
+| 6. `kill` leaves `stopped` | pass offline (stub, section `8u`): exit 143 |
+| 7. marker-phrase test at launch | pass: the child reported only its own marker, not the wrapper's, a parent `CLAUDE.md`'s or a parent `.claude/CLAUDE.md`'s. The resume half is `004`'s |
+| 8. the leader's command returns before turn 1 ends | pass offline (stub held open by a gate file, section `8u`) |
+
 `004` runs every later turn through the same turn script, with
 `claude -p -r <session_id>` and the same `settings.json`.
 
