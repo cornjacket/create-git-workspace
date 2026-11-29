@@ -9,6 +9,8 @@
 #   ./tests/run-tests.sh --keep     leave sandbox/ in place for inspection
 #   ./tests/run-tests.sh --remote   also run the GitHub round-trip (network;
 #                                   needs the ../git-workspace-test fixture)
+#   ./tests/run-tests.sh --live     also start one real `claude -p` child
+#                                   (network; spends tokens; dispatch 002)
 #
 # Assertions never abort the run — every test executes and the summary reports
 # the total. A failing harness should tell you everything that broke at once.
@@ -27,11 +29,13 @@ export WORKSPACE_NO_VERIFY=1
 
 KEEP=0
 RUN_REMOTE=0
+RUN_LIVE=0
 for arg in "$@"; do
   case "$arg" in
     --keep)   KEEP=1 ;;
     --remote) RUN_REMOTE=1 ;;
-    -h|--help) sed -n '2,14p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --live)   RUN_LIVE=1 ;;
+    -h|--help) sed -n '2,16p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -76,7 +80,9 @@ EXPECTED_TRACKED="\
 .workspace/scripts/replan.sh
 .workspace/scripts/routine-registered.py
 .workspace/scripts/routine-sync.py
+.workspace/scripts/run-turn.py
 .workspace/scripts/run.py
+.workspace/scripts/start-work.py
 .workspace/scripts/status.py
 .workspace/scripts/sync.py
 .workspace/status-guide.md
@@ -2425,8 +2431,8 @@ s["state"] = "done"; R.write_status(sys.argv[2], s)' \
 #     step 3, dogfood 32's lister)
 #
 # The lister walks from a child's parent up to / and lists every CLAUDE.md,
-# CLAUDE.local.md and .claude/rules/**/*.md, minus `keep`, never the user's
-# global ~/.claude/ files. The fixture sits inside the real tree, so the real
+# CLAUDE.local.md, .claude/CLAUDE.md and .claude/rules/**/*.md, minus `keep`,
+# never the user's global ~/.claude/ files. The fixture sits inside the real tree, so the real
 # ancestors (this repo's CLAUDE.md and above) are listed too: the exact checks
 # look only at paths under the fixture root, and a second check proves the
 # lister also finds the real ancestors it was never told about.
@@ -2446,6 +2452,7 @@ test_parent_instructions() {
   echo h > "$home/CLAUDE.md"                  # a plain parent at ~: listed
   echo l > "$home/src/CLAUDE.local.md"
   echo u > "$umb/CLAUDE.md"                   # on the keep list below
+  echo k > "$umb/.claude/CLAUDE.md"           # the .claude/ form: listed
   echo r > "$umb/.claude/rules/r.md"
   echo d > "$umb/.claude/rules/sub/deep.md"
   echo t > "$umb/.claude/rules/notes.txt"     # not .md: not listed
@@ -2454,12 +2461,14 @@ test_parent_instructions() {
   echo c > "$child/CLAUDE.md"                 # the child's own files
   echo c > "$child/CLAUDE.local.md"
   echo c > "$child/.claude/rules/own.md"
+  echo c > "$child/.claude/CLAUDE.md"
   echo c > "$child/sub/CLAUDE.md"
 
   local fxr; fxr=$(cd "$fx" && pwd -P)
   # under_fx — the lister's output under the fixture, relative to it.
   under_fx() { grep "^$fxr/" | sed "s|^$fxr/||"; }
   local want="home/src/umbrella/ws/CLAUDE.md
+home/src/umbrella/.claude/CLAUDE.md
 home/src/umbrella/.claude/rules/r.md
 home/src/umbrella/.claude/rules/sub/deep.md
 home/src/CLAUDE.local.md
@@ -2485,6 +2494,8 @@ home/CLAUDE.md"
   out=$(HOME="$SANDBOX/no-such-home" python3 "$S/parent-instructions.py" list "$child" 2>&1)
   assert_grep "with another HOME, home/.claude/rules/ is a plain parent" \
     "^$fxr/home/\.claude/rules/global\.md\$" <(printf '%s\n' "$out")
+  assert_grep "...and home/.claude/CLAUDE.md is a plain parent's .claude/CLAUDE.md" \
+    "^$fxr/home/\.claude/CLAUDE\.md\$" <(printf '%s\n' "$out")
 
   # Moving the tree moves the list: nothing above the start is assumed.
   local fx2="$SANDBOX/instr-fx-moved/deeper"
@@ -2678,6 +2689,299 @@ alpha" "$got"
 }
 
 # ---------------------------------------------------------------------------
+# 8u. The launch and the turn script (dispatch 002 steps 2, 4, 5)
+#
+# start-work.py makes the worktree, the run directory, settings.json and the
+# session ID, starts turn 1 detached through run-turn.py, and returns at once.
+# run-turn.py records each turn's start and exit in status.json. `claude` is a
+# STUB on PATH: no network, no tokens. The stub logs its argv, cwd and stdin,
+# waits while a gate file is absent, and prints a JSON result (or none).
+# ---------------------------------------------------------------------------
+
+# run_field <run-dir> <field> — one status.json field, as Python prints it.
+run_field() {
+  python3 -c 'import json, sys; print(json.load(open(sys.argv[1] + "/status.json"))[sys.argv[2]])' "$1" "$2" 2>/dev/null
+}
+
+# wait_for <seconds> <command...> — poll every 0.1 s until the command succeeds.
+wait_for() {
+  local limit=$1; shift
+  local i=0
+  while [ "$i" -lt $((limit * 10)) ]; do
+    "$@" >/dev/null 2>&1 && return 0
+    sleep 0.1; i=$((i + 1))
+  done
+  return 1
+}
+run_has_pid()     { [ "$(run_field "$1" pid)" != "None" ] && [ -n "$(run_field "$1" pid)" ]; }
+run_not_running() { local s; s=$(run_field "$1" state); [ -n "$s" ] && [ "$s" != "running" ]; }
+run_exited()      { [ "$(run_field "$1" exit_code)" != "None" ] && [ -n "$(run_field "$1" exit_code)" ]; }
+
+write_claude_stub() { # write_claude_stub <dir>
+  mkdir -p "$1"
+  cat > "$1/claude" <<'PY'
+#!/usr/bin/env python3
+# Stub claude for the work-start tests: no network, no tokens.
+import json, os, sys, time
+args = sys.argv[1:]
+log = os.environ.get("STUB_LOG")
+if log:
+    with open(log, "a") as f:
+        f.write(json.dumps({"argv": args, "cwd": os.getcwd(),
+                            "stdin_tty": sys.stdin.isatty(), "stdin": sys.stdin.read()}) + "\n")
+gate = os.environ.get("STUB_GATE")
+while gate and not os.path.exists(gate):
+    time.sleep(0.05)
+sid = None
+for flag in ("--session-id", "-r"):
+    if flag in args:
+        sid = args[args.index(flag) + 1]
+out = os.environ.get("STUB_OUT", "json")
+if out == "json":
+    print(json.dumps({"type": "result", "is_error": False, "session_id": sid,
+                      "result": "stub reply"}))
+elif out == "garbage":
+    print("not json")
+print("stub stderr line", file=sys.stderr)
+sys.exit(int(os.environ.get("STUB_EXIT", "0")))
+PY
+  chmod +x "$1/claude"
+}
+
+test_start_work() {
+  section "8u. The launch and the turn script (dispatch 002 steps 2, 4, 5)"
+  local ws; ws=$(new_ws ws-start)
+  local S="$ws/.workspace/scripts" Y="$ws/.workspace/repos.yml"
+  local bare="$SANDBOX/origin-start.git"
+  bare_origin "$bare"
+  python3 "$S/add-repo.py" "$bare" --name alpha >/dev/null 2>&1
+  git -C "$ws/alpha" add -A
+  git -C "$ws/alpha" -c user.email="$TEST_AUTHOR" -c user.name=Dev \
+    commit -qm "docs(claude): commit-discipline kernel"
+  git -C "$ws/alpha" push -q origin main
+  git -C "$ws" add -A
+  git -C "$ws" -c user.email="$TEST_AUTHOR" -c user.name=Dev commit -qm "workspace: add alpha"
+
+  local stub="$SANDBOX/stub-bin"; write_claude_stub "$stub"
+  local log="$SANDBOX/stub.log" gate="$SANDBOX/stub.gate"
+  rm -f "$log" "$gate"
+  local day; day=$(python3 -c 'import datetime; print(datetime.date.today().isoformat())')
+  local rd="$ws/.workspace/runs/$day-alpha-31"
+  local brief="$SANDBOX/brief-31.md"
+  printf '# Brief\n\nWork on task 31.\n' > "$brief"
+  local out rc before
+
+  # --- refusals, before anything is made ---
+  before=$(file_hash "$Y")
+  # A PATH with no claude on it: python3 and the system tools only.
+  local nobin="$SANDBOX/no-claude-bin"; mkdir -p "$nobin"
+  ln -sf "$(python3 -c 'import sys; print(sys.executable)')" "$nobin/python3"
+  if PATH="$nobin:/usr/bin:/bin" command -v claude >/dev/null 2>&1; then
+    skip "start-work refuses with no claude on PATH" "claude is in /usr/bin or /bin"
+  else
+    assert_fails "start-work refuses with no claude on PATH" \
+      env PATH="$nobin:/usr/bin:/bin" python3 "$S/start-work.py" alpha 31 --title T --prompt-file "$brief"
+  fi
+  assert_fails "start-work refuses with no --title" \
+    env PATH="$stub:$PATH" python3 "$S/start-work.py" alpha 31 --prompt-file "$brief"
+  assert_fails "start-work refuses with no prompt" \
+    env PATH="$stub:$PATH" python3 "$S/start-work.py" alpha 31 --title T
+  assert_fails "start-work refuses an empty prompt" \
+    env PATH="$stub:$PATH" python3 "$S/start-work.py" alpha 31 --title T --prompt " "
+  assert_fails "start-work refuses a task ID with a slash" \
+    env PATH="$stub:$PATH" python3 "$S/start-work.py" alpha ../x --title T --prompt p
+  assert_fails "start-work refuses an unregistered repo" \
+    env PATH="$stub:$PATH" python3 "$S/start-work.py" nosuch 31 --title T --prompt p
+  assert_eq "...no refusal touched repos.yml" "$before" "$(file_hash "$Y")"
+  assert_no_file "...or made a run directory" "$ws/.workspace/runs"
+
+  # --- the launch returns before turn 1 ends (done-when 8) ---
+  local t0 t1
+  t0=$(python3 -c 'import time; print(time.time())')
+  out=$(cd "$ws" && PATH="$stub:$PATH" STUB_LOG="$log" STUB_GATE="$gate" \
+        make start-work ARGS="alpha 31 --title 'Add a reset email' --prompt-file $brief" 2>&1); rc=$?
+  t1=$(python3 -c 'import time; print(time.time())')
+  assert_eq "make start-work exits 0" "0" "$rc"
+  assert_eq "...and returns while turn 1 is still held open (done-when 8)" "running" \
+    "$(run_field "$rd" state)"
+  if python3 -c 'import sys; sys.exit(0 if float(sys.argv[2]) - float(sys.argv[1]) < 10 else 1)' "$t0" "$t1"; then
+    ok "...in under 10 s, though the turn has not ended"
+  else bad "...in under 10 s, though the turn has not ended" "took $t0 -> $t1"; fi
+  assert_grep "...and prints the wrapper files it changed" '^  \.workspace/repos\.yml$' \
+    <(printf '%s\n' "$out")
+  assert_grep "...README.md among them" '^  README\.md$' <(printf '%s\n' "$out")
+  assert_eq "...which are exactly the wrapper's changes (the run directory is ignored)" \
+    " M .workspace/repos.yml
+ M README.md" "$(git -C "$ws" status --porcelain)"
+
+  # done-when 1: repos.yml lists the worktree, named <repo>-work-<task>.
+  local wt="$ws/alpha-work-31"
+  assert_eq "repos.yml lists the worktree, enabled: false (done-when 1)" \
+    "alpha-work-31 worktree work/31 False" \
+    "$(cd "$S" && python3 -c '
+import _status_lib as L
+r = next(r for r in L.load_repos() if r["name"] == "alpha-work-31")
+print(r["path"], r["type"], r["branch"], r["enabled"])')"
+
+  # The record before turn 1 ends: the chosen session ID (done-when 3).
+  local sid; sid=$(run_field "$rd" session_id)
+  if printf '%s' "$sid" | grep -qE '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$'; then
+    ok "status.json holds a UUID session_id before turn 1 ends"
+  else bad "status.json holds a UUID session_id before turn 1 ends" "got [$sid]"; fi
+  assert_eq "...and the launch-time fields" \
+    "alpha 31 Add a reset email work/31 child:alpha:31 1 $(cd "$wt" && pwd -P)" \
+    "$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1] + "/status.json"))
+print(d["repo"], d["task"], d["title"], d["branch"], d["name"], d["turn"], d["worktree"])' "$rd")"
+  assert_eq "turns/1.prompt.md is the brief" "$(cat "$brief")" "$(cat "$rd/turns/1.prompt.md")"
+
+  # The turn script records the claude PID; that process is the stub.
+  if wait_for 10 run_has_pid "$rd"; then ok "the turn script writes the claude PID"
+  else bad "the turn script writes the claude PID" "pid: $(run_field "$rd" pid)"; fi
+  local pid; pid=$(run_field "$rd" pid)
+  assert_grep "...and that PID is the live claude process" 'claude' \
+    <(ps -p "$pid" -o command= 2>/dev/null)
+
+  # settings.json: claudeMdExcludes only, equal to the lister for the worktree.
+  local listed got
+  listed=$(python3 "$S/parent-instructions.py" list "$wt")
+  got=$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+print(" ".join(sorted(d)))
+print("\n".join(d["claudeMdExcludes"]))' "$rd/settings.json" 2>&1)
+  assert_eq "settings.json holds claudeMdExcludes only, equal to the worktree's lister output" \
+    "claudeMdExcludes
+$listed" "$got"
+  assert_grep "...which names the wrapper's CLAUDE.md" "^$(cd "$ws" && pwd -P)/CLAUDE\.md\$" \
+    <(printf '%s\n' "$listed")
+
+  # The command line the turn script built.
+  got=$(python3 -c '
+import json, sys
+e = json.loads(open(sys.argv[1]).readline())
+print(" ".join(e["argv"][:-1]))
+print(e["cwd"]); print(e["stdin_tty"], repr(e["stdin"]))
+print(e["argv"][-1])' "$log" 2>&1)
+  local rdp; rdp=$(cd "$rd" && pwd -P)
+  assert_eq "claude runs with the planned flags, from the worktree, stdin from /dev/null" \
+    "-p --session-id $sid -n child:alpha:31 --permission-mode auto --output-format json --settings $rdp/settings.json --add-dir $rdp --
+$(cd "$wt" && pwd -P)
+False ''
+$(cat "$brief")" "$got"
+  assert_no_grep "...never bypassPermissions" 'bypassPermissions' "$log"
+
+  # Turn 1 ends cleanly: the exit record, in the neutral `waiting` state.
+  touch "$gate"
+  if wait_for 10 run_not_running "$rd"; then ok "turn 1 ends and the turn script records it"
+  else bad "turn 1 ends and the turn script records it" "state: $(run_field "$rd" state)"; fi
+  assert_eq "a clean exit: waiting, exit 0, result file, pid null (done-when 5)" \
+    "waiting 0 turns/1.json None" \
+    "$(echo $(run_field "$rd" state) $(run_field "$rd" exit_code) $(run_field "$rd" result_file) $(run_field "$rd" pid))"
+  assert_eq "the JSON result's session_id is status.json's (done-when 3)" "$sid" \
+    "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["session_id"])' "$rd/turns/1.json")"
+  assert_grep "claude's stderr is kept in turns/1.stderr" '^stub stderr line$' "$rd/turns/1.stderr"
+  assert_empty "...and no temporary file is left" "$(find "$rd" -name '.*.tmp')"
+  rm -f "$gate"
+
+  # --- one run per repo, task and day ---
+  before=$(file_hash "$Y")
+  assert_fails "a second launch of the same task the same day is refused" \
+    env PATH="$stub:$PATH" python3 "$S/start-work.py" alpha 31 --title T --prompt p
+  assert_eq "...before add-worktree runs" "$before" "$(file_hash "$Y")"
+
+  # --- turn 2 through the same script, resumed (004 reuses it) ---
+  printf 'Answer: yes.\n' > "$rd/turns/2.prompt.md"
+  : > "$log"
+  out=$(cd / && PATH="$stub:$PATH" STUB_LOG="$log" python3 "$S/run-turn.py" \
+        --run "$day-alpha-31" --turn 2 --resume 2>&1); rc=$?
+  assert_eq "run-turn --resume runs turn 2 in the foreground and exits 0" "0" "$rc"
+  assert_eq "...with -r <session_id> and the same settings.json" \
+    "-p -r $sid -n child:alpha:31 --permission-mode auto --output-format json --settings $rdp/settings.json --add-dir $rdp -- Answer: yes." \
+    "$(python3 -c 'import json, sys; print(" ".join(json.loads(open(sys.argv[1]).readline())["argv"]).strip())' "$log")"
+  assert_eq "...and records turn 2" "waiting 2 0 turns/2.json" \
+    "$(echo $(run_field "$rd" state) $(run_field "$rd" turn) $(run_field "$rd" exit_code) $(run_field "$rd" result_file))"
+  assert_file "...keeping turn 1's result" "$rd/turns/1.json"
+
+  # --- the states of a turn's exit (decision 16) ---
+  # start_run <task> <env...> — launch a run with extra stub settings; prints its dir.
+  start_run() {
+    local task=$1; shift
+    (cd "$ws" && env PATH="$stub:$PATH" "$@" \
+       python3 "$S/start-work.py" alpha "$task" --title "Task $task" --prompt "go $task" >/dev/null 2>&1)
+    printf '%s\n' "$ws/.workspace/runs/$day-alpha-$task"
+  }
+  local r
+  r=$(start_run 42 STUB_EXIT=3); wait_for 10 run_not_running "$r"
+  assert_eq "a non-zero exit gives stopped, with its exit code" "stopped 3 None" \
+    "$(echo $(run_field "$r" state) $(run_field "$r" exit_code) $(run_field "$r" pid))"
+  r=$(start_run 43 STUB_OUT=empty); wait_for 10 run_not_running "$r"
+  assert_eq "a clean exit with an empty result gives stopped" "stopped 0" \
+    "$(echo $(run_field "$r" state) $(run_field "$r" exit_code))"
+  r=$(start_run 44 STUB_OUT=garbage); wait_for 10 run_not_running "$r"
+  assert_eq "a clean exit with a non-JSON result gives stopped" "stopped 0" \
+    "$(echo $(run_field "$r" state) $(run_field "$r" exit_code))"
+
+  # A state the Stop hook (003) set during the turn survives a clean exit.
+  r=$(start_run 45 STUB_GATE="$gate"); wait_for 10 run_has_pid "$r"
+  python3 -c '
+import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R
+s = R.read_status(sys.argv[2]); s["state"] = R.FINISHED; R.write_status(sys.argv[2], s)' "$S" "$r"
+  touch "$gate"; wait_for 10 run_exited "$r"
+  assert_eq "a clean exit keeps a finished state the hook already wrote" "finished 0" \
+    "$(echo $(run_field "$r" state) $(run_field "$r" exit_code))"
+  rm -f "$gate"
+
+  # --- the kill case (done-when 6) ---
+  r=$(start_run 46 STUB_GATE="$gate"); wait_for 10 run_has_pid "$r"
+  kill "$(run_field "$r" pid)"
+  if wait_for 10 run_not_running "$r"; then ok "kill on the claude PID ends the turn"
+  else bad "kill on the claude PID ends the turn" "state: $(run_field "$r" state)"; fi
+  assert_eq "...and leaves state: stopped, exit 143 (128 + SIGTERM), pid null (done-when 6)" \
+    "stopped 143 None" \
+    "$(echo $(run_field "$r" state) $(run_field "$r" exit_code) $(run_field "$r" pid))"
+  # kill on the turn script itself: it passes the signal on, then records.
+  out=$(cd "$ws" && PATH="$stub:$PATH" STUB_GATE="$gate" \
+        python3 "$S/start-work.py" alpha 47 --title T --prompt p 2>&1)
+  r="$ws/.workspace/runs/$day-alpha-47"; wait_for 10 run_has_pid "$r"
+  local driver; driver=$(printf '%s\n' "$out" | sed -n 's/.*turn script *PID \([0-9]*\).*/\1/p')
+  kill "$driver"
+  wait_for 10 run_not_running "$r"
+  assert_eq "kill on the turn script's PID also leaves stopped, exit 143" "stopped 143 None" \
+    "$(echo $(run_field "$r" state) $(run_field "$r" exit_code) $(run_field "$r" pid))"
+
+  # A turn whose claude cannot start: 127, stopped.
+  printf 'x\n' > "$rd/turns/3.prompt.md"
+  out=$(cd / && PATH="$nobin" python3 "$S/run-turn.py" --run "$day-alpha-31" --turn 3 --resume 2>&1)
+  assert_eq "a turn with no claude to start gives stopped, exit 127" "stopped 127 3" \
+    "$(echo $(run_field "$rd" state) $(run_field "$rd" exit_code) $(run_field "$rd" turn))"
+  assert_fails "run-turn refuses a run with no status.json" \
+    python3 "$S/run-turn.py" --run "$day-alpha-99" --turn 1
+
+  # --- make status: a run branch is a note, not a failure (worktree-4) ---
+  git -C "$ws" add -A
+  git -C "$ws" -c user.email="$TEST_AUTHOR" -c user.name=Dev commit -qm "workspace: runs"
+  out=$(cd / && "$S/status.py" --no-verify 2>&1); rc=$?
+  assert_eq "status exits 0 when the only finding is a run branch with no upstream" "0" "$rc"
+  assert_grep "...it notes the worktree's branch" '^alpha-work-31 +worktree +work/31 +clean, run branch not pushed \(note\)' \
+    <(printf '%s\n' "$out")
+  assert_grep "...and the same branch in the parent's row" '^alpha +standard +main +clean, run branch not pushed \(note\)' \
+    <(printf '%s\n' "$out")
+  echo dirt > "$wt/dirt.txt"
+  out=$(cd / && "$S/status.py" --no-verify 2>&1); rc=$?
+  assert_eq "...but other findings in that row still fail it" "1" "$rc"
+  assert_grep "...shown beside the note" '^alpha-work-31 .*dirty, run branch not pushed \(note\)' \
+    <(printf '%s\n' "$out")
+  rm -f "$wt/dirt.txt"
+  python3 "$S/remove-worktree.py" alpha-work-31 >/dev/null 2>&1
+  out=$(cd / && "$S/status.py" --no-verify -v 2>&1); rc=$?
+  assert_eq "once the entry is removed, the kept branch is pending work again" "1" "$rc"
+  assert_grep "...shown as no upstream in the parent" "branch 'work/31' has no upstream" \
+    <(printf '%s\n' "$out")
+}
+
+# ---------------------------------------------------------------------------
 # 9. Push round-trip against a LOCAL bare remote (no network)
 # ---------------------------------------------------------------------------
 test_local_remote() {
@@ -2814,6 +3118,102 @@ test_github_remote() {
 }
 
 # ---------------------------------------------------------------------------
+# 11. Work start with the REAL claude — opt-in, spends tokens (dispatch 002)
+#
+# One launch with a one-line prompt, in a throwaway workspace under a fresh
+# temporary directory, removed afterwards. Checks 002 done-when 1-5 and 7 (the
+# marker-phrase half at launch; the resume half is 004's). Each instruction
+# file above the worktree holds a marker phrase the child must not see; the
+# child's own CLAUDE.md holds one it must see.
+# ---------------------------------------------------------------------------
+test_live_start_work() {
+  section "11. Work start with the real claude (opt-in, spends tokens)"
+  if [ "$RUN_LIVE" -eq 0 ]; then
+    skip "live work start" "pass --live to run"
+    return
+  fi
+  if ! command -v claude >/dev/null 2>&1; then
+    skip "live work start" "claude is not on PATH"
+    return
+  fi
+  local tmp; tmp=$(cd "$(mktemp -d)" && pwd -P)
+  local top="$tmp/parent" ws="$tmp/parent/ws"
+  mkdir -p "$top/.claude"
+  printf '# Parent\n\nMarker phrase: PARENT-MARKER-ALDER\n' > "$top/CLAUDE.md"
+  printf '# Parent .claude\n\nMarker phrase: DOTCLAUDE-MARKER-BIRCH\n' > "$top/.claude/CLAUDE.md"
+  "$GEN_ROOT/setup.sh" "$ws" --name ws-live --author "$TEST_AUTHOR" >/dev/null 2>&1
+  printf '\nMarker phrase: WRAPPER-MARKER-CEDAR\n' >> "$ws/CLAUDE.md"
+  local S="$ws/.workspace/scripts"
+
+  local bare="$tmp/origin-live.git" seed="$tmp/seed"
+  git init -q --bare "$bare"; git init -q "$seed"
+  printf '# Child\n\nMarker phrase: CHILD-MARKER-DOGWOOD\n' > "$seed/CLAUDE.md"
+  git -C "$seed" add -A
+  git -C "$seed" -c user.email="$TEST_AUTHOR" -c user.name=Dev commit -qm init
+  git -C "$seed" branch -M main; git -C "$seed" remote add origin "$bare"
+  git -C "$seed" push -q origin main
+  python3 "$S/add-repo.py" "$bare" --name kid --no-kernel >/dev/null 2>&1
+
+  local prompt="Do not use any tools. List every phrase of the form WORD-MARKER-WORD that appears in your instructions or context, one per line, or reply NONE."
+  local out rc
+  out=$(cd "$ws" && python3 "$S/start-work.py" kid 1 --title "Live marker check" --prompt "$prompt" 2>&1); rc=$?
+  assert_eq "live: start-work exits 0" "0" "$rc"
+  local rd; rd=$(ls -d "$ws"/.workspace/runs/*-kid-1 2>/dev/null | head -1)
+  local sid; sid=$(run_field "$rd" session_id)
+  local name="child:kid:1"
+
+  # done-when 4: claude agents shows the run by name while turn 1 runs.
+  local seen="" i=0
+  while [ "$i" -lt 600 ] && [ "$(run_field "$rd" state)" = "running" ]; do
+    seen=$(claude agents --json 2>/dev/null | python3 -c '
+import json, sys
+for e in json.load(sys.stdin):
+    if e.get("name") == sys.argv[1]:
+        print(e.get("sessionId"), e.get("pid")); break' "$name" 2>/dev/null)
+    [ -n "$seen" ] && break
+    sleep 0.2; i=$((i + 1))
+  done
+  assert_eq "live: while turn 1 runs, claude agents lists $name with the session ID (done-when 4)" \
+    "$sid" "${seen%% *}"
+
+  wait_for 300 run_not_running "$rd"
+  printf '      %s\n' "status.json:" ; sed 's/^/        /' "$rd/status.json"
+  printf '      %s\n' "result:"; python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("result"))' \
+    "$rd/turns/1.json" 2>&1 | sed 's/^/        /'
+
+  # done-when 1, 3, 5.
+  assert_grep "live: repos.yml lists the worktree (done-when 1)" 'name: kid-work-1$' "$ws/.workspace/repos.yml"
+  assert_eq "live: the JSON result's session_id is status.json's (done-when 3)" "$sid" \
+    "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["session_id"])' "$rd/turns/1.json" 2>&1)"
+  assert_eq "live: after exit, status.json holds exit_code, result_file and a state (done-when 5)" \
+    "0 turns/1.json waiting None" \
+    "$(echo $(run_field "$rd" exit_code) $(run_field "$rd" result_file) $(run_field "$rd" state) $(run_field "$rd" pid))"
+  local after
+  after=$(claude agents --json --all 2>/dev/null | python3 -c '
+import json, sys
+print(sum(1 for e in json.load(sys.stdin) if e.get("name") == sys.argv[1]))' "$name")
+  assert_eq "live: ...and claude agents --json --all no longer lists it (done-when 5)" "0" "$after"
+
+  # done-when 2: it ran in the new worktree with no trust prompt. A trust
+  # refusal exits non-zero with no result; the transcript sits under the
+  # worktree's encoded path.
+  local enc; enc=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9]", "-", sys.argv[1]))' "$ws/kid-work-1")
+  assert_file "live: the transcript is under the worktree's project folder (done-when 2)" \
+    "$HOME/.claude/projects/$enc/$sid.jsonl"
+
+  # done-when 7: no parent text reached the child; its own text did.
+  local res="$tmp/result.txt"
+  python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("result"))' "$rd/turns/1.json" > "$res" 2>&1
+  assert_grep    "live: the child sees its own CLAUDE.md (control)" 'CHILD-MARKER-DOGWOOD' "$res"
+  assert_no_grep "live: ...not the wrapper's CLAUDE.md (done-when 7)" 'WRAPPER-MARKER-CEDAR' "$res"
+  assert_no_grep "live: ...not a parent CLAUDE.md (done-when 7)" 'PARENT-MARKER-ALDER' "$res"
+  assert_no_grep "live: ...not a parent .claude/CLAUDE.md (done-when 7, lister-1)" 'DOTCLAUDE-MARKER-BIRCH' "$res"
+
+  rm -rf "$tmp"
+  assert_no_file "live: the throwaway workspace is removed" "$tmp"
+}
+
+# ---------------------------------------------------------------------------
 main() {
   printf "${B}create-git-workspace acceptance suite${X}\n"
   printf "${D}sandbox: %s${X}\n" "$SANDBOX"
@@ -2847,8 +3247,10 @@ main() {
   test_run_directory
   test_parent_instructions
   test_worktree_verbs
+  test_start_work
   test_local_remote
   test_github_remote
+  test_live_start_work
 
   # Keep the generated workspaces when anything failed: they ARE the evidence,
   # and wiping them forces a local reproduction to see what went wrong (in CI,

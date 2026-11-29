@@ -619,6 +619,12 @@ def git(args, cwd=None, check=True):
 LOCAL_ONLY = "local-only"
 
 
+def no_upstream_message(branch):
+    """The message of a `no-upstream` finding. One home, so a reader that
+    reclassifies one (status.py's run-branch note) matches it exactly."""
+    return f"unpushed — branch '{branch}' has no upstream"
+
+
 def pending_findings(d):
     """Everything about checkout `d` that is not safely on a remote.
 
@@ -650,7 +656,7 @@ def pending_findings(d):
         up = git(["rev-parse", "--abbrev-ref", f"{b}@{{upstream}}"], cwd=d, check=False)
         if up.returncode != 0 or not up.stdout.strip():
             kind = "no-upstream" if has_remote else LOCAL_ONLY
-            findings.append((kind, f"unpushed — branch '{b}' has no upstream"))
+            findings.append((kind, no_upstream_message(b)))
             continue
         ahead = git(["rev-list", "--count", f"{up.stdout.strip()}..{b}"],
                     cwd=d, check=False).stdout.strip()

@@ -9,7 +9,7 @@ SCRIPTS := .workspace/scripts
 
 .PHONY: help guide status bootstrap guard hook hook-check readme readme-check replan \
         new-work run run-dry aggregate pull add-repo delete-repo mute-repo \
-        add-worktree remove-worktree \
+        add-worktree remove-worktree start-work \
         routine-registered routine-check routine-flags inject-kernel kernel-check \
         kernel-opt-out kernel-opt-in
 
@@ -81,6 +81,11 @@ add-worktree: ## make + register a short-lived worktree on a new branch   ARGS="
 
 remove-worktree: ## remove a worktree + its entry, keeping the branch   ARGS="<name>"
 	@python3 $(SCRIPTS)/remove-worktree.py $(ARGS)
+
+# Work start (dispatch 002): worktree + run directory + turn 1 in the background.
+# Returns at once; the run's record is .workspace/runs/<id>/status.json.
+start-work: ## start a background child on a task in a new worktree   ARGS="<repo> <task> --title T --prompt-file F"
+	@python3 $(SCRIPTS)/start-work.py $(ARGS)
 
 # Phase two of registration: the repo is in the routine's `sources`.
 #

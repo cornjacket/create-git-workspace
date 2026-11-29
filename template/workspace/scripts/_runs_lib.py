@@ -132,6 +132,16 @@ def result_file(turn):
     return f"{TURNS_DIR}/{int(turn)}.json"
 
 
+def prompt_file(turn):
+    """`turns/<n>.prompt.md`, relative to the run directory."""
+    return f"{TURNS_DIR}/{int(turn)}.prompt.md"
+
+
+def stderr_file(turn):
+    """`turns/<n>.stderr`, relative to the run directory."""
+    return f"{TURNS_DIR}/{int(turn)}.stderr"
+
+
 def new_status(*, repo, task, title, worktree, branch, session_id, turn=1,
                state=RUNNING, pid=None):
     """A complete launch-time record. The launch writes it before turn 1 ends."""
@@ -194,14 +204,16 @@ def write_status(rdir, status):
 
 
 def write_atomic(rdir, name, body):
-    """Write text `body` to `<rdir>/<name>` atomically; create `rdir` if needed.
+    """Write text `body` to `<rdir>/<name>` atomically; create folders as needed.
 
-    The temporary file is `.<stem>.*.tmp` in `rdir` itself, so os.replace()
-    stays on one filesystem. Every file in the run directory is written this
-    way. Returns the path written."""
+    `name` may hold a subfolder (`turns/1.prompt.md`). The temporary file is
+    `.<stem>.*.tmp` in the target's own folder, so os.replace() stays on one
+    filesystem. Every file the run directory's writers make whole is written
+    this way. Returns the path written."""
     rdir = Path(rdir)
-    rdir.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=rdir, prefix=f".{Path(name).stem}.", suffix=".tmp")
+    folder = (rdir / name).parent
+    folder.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{Path(name).stem}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w") as fh:
             fh.write(body)
@@ -215,6 +227,58 @@ def write_atomic(rdir, name, body):
             pass
         raise
     return rdir / name
+
+
+# ---------------------------------------------------------------------------
+# The turn writers. The turn script (`run-turn.py`) calls these, so the field
+# names stay in this module. Each reads the whole record, updates its fields,
+# and writes it back atomically.
+# ---------------------------------------------------------------------------
+def turn_launch(status):
+    """(worktree, session_id, name): what a turn needs to start `claude -p`."""
+    validate(status)
+    return status["worktree"], status["session_id"], status["name"]
+
+
+def state_of(status):
+    """The record's state, one of STATES."""
+    return validate(status)["state"]
+
+
+def exit_state(current, exit_code, json_ok):
+    """The state after a turn exits, given the state just before the write.
+
+    - non-zero exit, or no JSON result      -> STOPPED  (plan decision 16)
+    - clean exit, state still RUNNING       -> WAITING
+    - clean exit, state WAITING or FINISHED -> kept
+
+    WAITING is the neutral state for a clean exit: it claims nothing, and the
+    leader reads the result. Choosing FINISHED from the child's report block is
+    decision 17, the Stop hook's (`003`). The hook fires before the process
+    exits, so a state it set for this turn is kept."""
+    if exit_code != 0 or not json_ok:
+        return STOPPED
+    if current in (WAITING, FINISHED):
+        return current
+    return WAITING
+
+
+def turn_started(rdir, turn, pid):
+    """Record that turn `turn` is live as process `pid`. Returns the record."""
+    status = read_status(rdir)
+    status.update(state=RUNNING, turn=int(turn), pid=pid, exit_code=None, result_file=None)
+    write_status(rdir, status)
+    return status
+
+
+def turn_exited(rdir, turn, exit_code, json_ok):
+    """Record that turn `turn` exited with `exit_code`. Returns the record."""
+    status = read_status(rdir)
+    status.update(state=exit_state(status["state"], exit_code, json_ok),
+                  turn=int(turn), pid=None, exit_code=int(exit_code),
+                  result_file=result_file(turn))
+    write_status(rdir, status)
+    return status
 
 
 def read_status(rdir):

@@ -62,7 +62,7 @@ real interface and read better for anything with arguments.
 
 | Command | Script | What it does |
 |---|---|---|
-| `make status` | `status.py` | branch + **uncommitted and unpushed** work for every managed checkout, and for the workspace itself, plus any repo missing from the routine's `sources` (§5.2). `ARGS="--all"` also sweeps unregistered checkouts; `-v` lists each finding |
+| `make status` | `status.py` | branch + **uncommitted and unpushed** work for every managed checkout, and for the workspace itself, plus any repo missing from the routine's `sources` (§5.2). `ARGS="--all"` also sweeps unregistered checkouts; `-v` lists each finding. A work-start worktree's branch with no upstream is a **note**, not pending work (§3) |
 | `make bootstrap` | `bootstrap.sh` | replay `repos.yml` onto this machine: clone every `standard` repo, `git worktree add` every `worktree`. Idempotent |
 | `make guard` | `guard.sh` | fail if a child repo, a `.git` dir, or a worktree `.git` pointer was staged into the wrapper index |
 | `make hook` | `install-hooks.sh` | install `guard.sh` as this clone's pre-commit hook (`hook-check` reports status; `--uninstall` removes it) |
@@ -136,6 +136,30 @@ so its comments and ordering survive.
   is already gone, it drops only the entry. On a new machine, `bootstrap.sh`
   replays the entry only if the branch exists there or on the remote; if not,
   it prints an `ERROR` line and goes on.
+- **`start-work.py <repo> <task> --title T --prompt-file F`** — start a
+  background child session on one task (`make start-work`). It returns at
+  once, and it does not commit the wrapper. In order:
+  1. `add-worktree.py <repo> work/<task>`: worktree `<repo>-work-<task>`.
+  2. The run directory `.workspace/runs/<date>-<repo>-<task>/`, with the prompt
+     as `turns/1.prompt.md`. It is machine-local and ignored by the wrapper.
+  3. `settings.json`: the parent instruction files as `claudeMdExcludes`.
+  4. A new session ID in `status.json`, before turn 1 starts.
+  5. `run-turn.py` for turn 1, detached, so it outlives your shell.
+
+  `run-turn.py` runs `claude -p --session-id <id> -n child:<repo>:<task>
+  --permission-mode auto --output-format json --settings <run>/settings.json
+  --add-dir <run>` from the worktree, with stdout in `turns/<n>.json` and
+  stderr in `turns/<n>.stderr`. It records the turn in `status.json`: `running`
+  and the PID at the start; the exit code, the result file and `pid: null` at
+  the exit. A non-zero exit, or an empty or non-JSON result, gives `stopped`.
+  A clean exit gives `waiting`: read the result. `kill <pid>` gives `stopped`.
+  The command prints the wrapper files it changed (`repos.yml`, `README.md`).
+  Commit them.
+
+  While a run is open, its branch has no upstream. `make status` shows that as
+  `run branch not pushed (note)`, in the parent's row and in every worktree
+  row of that parent (they share branches), and does not exit non-zero for it. After `remove-worktree`, the kept branch
+  is ordinary unpushed work again.
 
 `repos.yml` entries also carry `priority`, which orders the "At a glance" table
 in `daily-plan-summary.md`, and `description` — one line of "what is this repo",

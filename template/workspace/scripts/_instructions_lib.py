@@ -19,13 +19,15 @@ WHAT IT LISTS. For each directory from the start directory's PARENT up to `/`:
 
     <dir>/CLAUDE.md
     <dir>/CLAUDE.local.md
+    <dir>/.claude/CLAUDE.md          (Claude Code loads this form too)
     <dir>/.claude/rules/**/*.md      (recursive: subfolders of rules/ load too)
 
 NO HARDCODED PATHS. The generator does not know what sits above a workspace,
 so the lister walks the real tree. The one name it uses is the user's home,
 from `Path.home()` (`$HOME`), and only to SKIP the user's global files: at
 `~`, `.claude/rules/` is the user's global rules folder. `~/CLAUDE.md` is an
-ordinary parent and is listed.
+ordinary parent and is listed. At `~`, `.claude/CLAUDE.md` IS the user's
+global file, so it is never listed either.
 
 PHYSICAL PATHS. A session started through a symlink runs at the physical path
 (`dogfood` 32 fact 5), so the start directory is resolved first. Each listed
@@ -44,6 +46,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _runs_lib import SETTINGS_FILE, write_atomic  # noqa: E402
 
 INSTRUCTION_FILES = ("CLAUDE.md", "CLAUDE.local.md")
+# `<dir>/.claude/CLAUDE.md`: listed in every parent folder except `~`, where it
+# is the user's global file (plan decision 10 keeps that one).
+DOT_CLAUDE_FILE = Path(".claude") / "CLAUDE.md"
 RULES_DIR = Path(".claude") / "rules"
 
 
@@ -95,6 +100,8 @@ def parent_instruction_files(start, keep=(), home=None):
             p = d / name
             if p.is_file():
                 found.append(p)
+        if d != home and (d / DOT_CLAUDE_FILE).is_file():
+            found.append(d / DOT_CLAUDE_FILE)
         found.extend(_rules(d, home))
     return [str(p) for p in found
             if str(p) not in kept and str(p.resolve()) not in kept]

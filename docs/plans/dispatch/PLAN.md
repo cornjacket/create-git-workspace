@@ -48,23 +48,21 @@ and work start (this effort).
 _Rewritten wholesale by `/wrap` at the end of each session — state, not a log.
 Never append a new dated entry; overwrite._
 
-- **current task** — `002`, in progress. `001` done on 2026-11-28 (suite
-  section `8r`). `002` step 3 built on 2026-11-28: the parent-instruction
-  lister and the run's `settings.json` writer (suite section `8s`). `002`
-  step 1 built on 2026-11-28 under decision 18: `add-worktree.py` and
-  `remove-worktree.py`, with `make` targets (suite section `8t`).
-- **next concrete step** — `002` steps 2, 4 and 5: the turn script,
-  `--session-id`, and the background launch. They import `_runs_lib.py`
-  (`new_status`, `write_status`, `run_id`, `child_name`),
-  `write_run_settings`, and `add-worktree.py`, and must not restate a field.
-  `005` uses `remove-worktree.py`; its "refuse an unmerged branch" rule is not
-  built (the verb keeps the branch instead). `25` phase 1 still feeds `005`.
-  `003` still needs the hook-merge check. Reading `keep` from `config.yml`
-  waits on `dogfood` `32` open question 3.
+- **current task** — `002`, in progress. Steps 1-5 built on 2026-11-28:
+  the worktree verb (suite `8t`), the lister and `settings.json` (`8s`), and
+  the launch `start-work.py` with the turn script `run-turn.py` (`8u`; live
+  section `11`, opt-in with `--live`). Decision 19 records the owner's
+  worktree and lister calls. `001` done (`8r`).
+- **next concrete step** — `003`: the hook-merge check first, then the `Stop`
+  hook and decision 17's `waiting`/`finished` rule. `004` runs replies
+  through `run-turn.py --resume` and owns done-when 7's resume half. `005`
+  uses `remove-worktree.py`, which keeps the branch and does not check for a
+  merge (decision 19). `25` phase 1 still feeds `005`. Reading `keep` from
+  `config.yml` waits on `dogfood` `32` open question 3.
 - **files mid-edit** — none.
 - **uncommitted / unpushed** — none uncommitted; not pushed.
-- **open questions** — see **Open questions**. Question 1 is answered by
-  decision 18.
+- **open questions** — see **Open questions**. New for the owner: whether one
+  wrapper commit at launch is enough (see `002`, "Steps 2, 4 and 5 built").
 
 ## Why
 
@@ -148,7 +146,7 @@ canonical status lives in their own files, not here.
 | `dogfood` [`25`](../dogfood/25-worktree-divergence-is-invisible-debt.md) | divergence measurement, phase 1 only | see `25` |
 | `dogfood` [`32`](../dogfood/32-child-sessions-skip-parent-instructions.md) | child sessions skip the instruction files above them: the lister, and the untracked settings for user-opened tabs | see `32` |
 | 001 | the run directory and its `status.json` schema — schema in `template/workspace/scripts/_runs_lib.py` | done |
-| 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — **next**; step 3 (lister and `settings.json`) built 2026-11-28; step 1's verb shape settled by decision 18 | todo |
+| 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — steps 1-5 built 2026-11-28 (suite `8s`-`8u`, live section `11`); done-when 7's resume half waits on `004` | in progress |
 | 003 | the `Stop` hook that writes `status.json` — gated by the hook-merge check; implements decision 17 | todo |
 | 004 | status, questions, and replies: `status.json` as the record, `claude agents` as the live view | todo |
 | 005 | end of run: branch for review, worktree removal after merge | todo |
@@ -565,12 +563,16 @@ Given a target repo and a task ID, the leader:
      `git worktree remove` from the parent, then drops the entry. It refuses a
      dirty worktree and keeps the branch.
    - Naming: the entry name and path are `<repo>-<branch>`, `/` made `-`, on
-     the workspace floor. The verb takes any new branch; the launch is
-     expected to pass `work/<task>`, as suite section `8r` already does.
-   - The entry is `enabled: false`. The daily run, the routine gate and the
-     `sources` list skip it, so `dogfood` `12`'s three problems do not arise.
-     `status` and `guard.sh` still cover it. Its work reaches the rollup once,
-     under the parent, after the merge.
+     the workspace floor, beside the parent. The launch passes the branch
+     `work/<task>` (decision 19, worktree-1), so a run's worktree is
+     `<repo>-work-<task>`.
+   - The entry is `enabled: false` (accepted, decision 19, worktree-2). The
+     daily run, the routine gate and the `sources` list skip it, so `dogfood`
+     `12`'s three problems do not arise. `status` and `guard.sh` still cover
+     it. Its work reaches the rollup once, under the parent, after the merge.
+   - `make status` shows the run branch's missing upstream as a note, in the
+     parent's row and in every worktree row of that parent (they share
+     branches), and does not exit non-zero for it (decision 19, worktree-4).
    - `bootstrap.sh` now reports a worktree whose branch is missing and goes
      on, rather than stopping the replay.
 2. Creates the run directory (`001`) and writes `turns/1.prompt.md`.
@@ -586,6 +588,8 @@ Given a target repo and a task ID, the leader:
      [`template/workspace/scripts/_instructions_lib.py`](../../../template/workspace/scripts/_instructions_lib.py).
      It also lists `.claude/rules/` subfolders, resolves the start to its
      physical path, and skips `~/.claude/rules/` at `$HOME`.
+   - It also lists `<dir>/.claude/CLAUDE.md` in each parent folder, and never
+     `~/.claude/CLAUDE.md` (decision 19, lister-1).
    - Writer: `write_run_settings` in the same file. It writes
      `<run>/settings.json` with `claudeMdExcludes` only, through
      `_runs_lib.write_atomic`. The `Stop` hook key stays out until `003`:
@@ -617,6 +621,41 @@ Given a target repo and a task ID, the leader:
      `003`'s.
    - The process must outlive the leader's shell command, for example with
      `nohup`. Check this on the installed version.
+
+**Steps 2, 4 and 5 built 2026-11-28** (suite section `8u`; live section `11`,
+opt-in with `--live`):
+
+- Launch: `start-work.py <repo> <task> --title T (--prompt-file F | --prompt
+  TEXT) [--base REF] [--keep PATH]...` (`make start-work`). It refuses, before
+  it makes anything, a run directory that exists, no `claude` on `PATH`, a bad
+  repo or task name, or an empty prompt or title. Then it runs
+  `add-worktree.py <repo> work/<task>`, writes `turns/1.prompt.md`,
+  `settings.json` and `status.json` (`running`, `pid: null`, a new UUID), and
+  starts the turn script.
+- `--title` is given by the leader. Child repos use different task systems, so
+  the launch does not look the title up.
+- Turn script: `run-turn.py --run <id> --turn <n> [--resume]`. `--resume` uses
+  `-r <session_id>` in place of `--session-id`; the rest of the command is the
+  same, so `004` runs replies through it unchanged.
+- The command puts `--` before the prompt. `--add-dir` takes many values
+  (2.1.332), so without `--` it reads the prompt as a second directory.
+- Detach: the launch starts the turn script with `start_new_session` (like
+  `setsid`, stronger than `nohup`). A hang-up, the end of the leader's shell, or
+  a kill of its process group does not reach the turn.
+- The PID in `status.json` is the `claude` process's. Just after the launch it
+  can still be `null`, until the turn script writes it.
+- Exit codes: a signal is recorded as 128 + its number (`kill` gives 143); a
+  `claude` that cannot start gives 127. SIGTERM, SIGINT and SIGHUP sent to the
+  turn script are passed on to `claude`, and the exit is recorded as usual.
+- **Clean exit state: `waiting`.** It is the neutral state: it claims nothing,
+  and it is what decision 17 gives when no rule has run. `003` picks
+  `finished` from the report block. If the hook already set `waiting` or
+  `finished` during the turn, the turn script keeps it.
+- Every field goes through `_runs_lib.py`: `turn_launch`, `turn_started`,
+  `turn_exited` and `exit_state` are there, beside the schema.
+- The launch does **not** commit the wrapper. `add-worktree` changes
+  `.workspace/repos.yml` and the README roster; the launch prints the wrapper
+  files it changed, so the leader commits them.
 
 `004` runs every later turn through the same turn script, with
 `claude -p -r <session_id>` and the same `settings.json`.
@@ -731,8 +770,14 @@ worktree and its `repos.yml` entry through the work-start worktree verb
 `25`'s divergence measurement reports a work-start worktree that drifts too far
 from `main` while the run is open.
 
-Acceptance: the leader never merges or pushes; removal refuses an unmerged
-branch; a removed run leaves no `repos.yml` entry behind.
+Acceptance: the leader never merges or pushes; a removed run leaves no
+`repos.yml` entry behind.
+
+**Removal does not check for a merge** (decision 19, worktree-3).
+`remove-worktree.py` keeps the branch, so removing the worktree loses nothing
+that was committed. It refuses only a dirty worktree. After removal the kept
+branch shows in `make status` as ordinary unpushed work until the user merges
+or deletes it.
 
 ### 006 — the leader skill gains work start
 
@@ -966,6 +1011,22 @@ Settled by the user on 2026-10-22 unless marked. One line each.
     needs it. **Why:** `dispatch` needs only the simple case now, and `12`'s
     bare-clone design is still deferred. Refines decision 9: this effort still
     owns `12`, but work start does not wait on it. Closes open question 1.
+19. **The work-start worktree and the lister, settled for `002`** (owner,
+    2026-11-28):
+    - worktree-1: the branch is `work/<task>`. The entry name and path are
+      `<repo>-<branch>`, `/` made `-`, beside the parent.
+    - worktree-2: the entry stays `enabled: false`, so the daily run skips it
+      until the merge. Accepted as built.
+    - worktree-3: removal does not check for a merge. `remove-worktree` keeps
+      the branch, so removal loses nothing. Replaces `005`'s "refuse an
+      unmerged branch".
+    - worktree-4: `make status` reports a disabled worktree's branch with no
+      upstream as a note, not a failure. That alone does not make it exit
+      non-zero.
+    - lister-1: the lister also lists `.claude/CLAUDE.md` in each parent
+      folder, and still never `~/.claude/CLAUDE.md`.
+    - lister-2: naming always-kept files in `config.yml` stays with `dogfood`
+      `32` open question 3. Not built.
 
 ## Open questions
 
@@ -1092,7 +1153,7 @@ depends on it.
 | `claude agents`, `attach`, `logs`, `stop` | List, join, read, and stop `--bg` sessions. `claude agents` lists a `-p` run only while it runs (`009`, 2.1.332); work start uses it as a live view (decision 14) |
 | `--resume <id>` | Re-enter a session. Must pass the same `--settings` again |
 | `--settings <file-or-json>` | Inject the `Stop` hook and `claudeMdExcludes` |
-| `--add-dir <dir>` | Give the child access to the run directory |
+| `--add-dir <dir>` | Give the child access to the run directory. It takes many values (2.1.332), so put `--` before a positional prompt that follows it |
 | `--debug-file <path>` | Debug hook and MCP failures |
 | `-w` | Built-in worktree. Do not use: it bypasses `repos.yml` |
 

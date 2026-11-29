@@ -2,8 +2,9 @@
 """List the parent instruction files a child session must not load.
 
   parent-instructions.py list <start-dir> [--keep PATH]...
-      Print every CLAUDE.md, CLAUDE.local.md and .claude/rules/**/*.md between
-      <start-dir>'s parent and /, one absolute path per line, nearest first.
+      Print every CLAUDE.md, CLAUDE.local.md, .claude/CLAUDE.md and
+      .claude/rules/**/*.md between <start-dir>'s parent and /, one absolute
+      path per line, nearest first.
       Never prints the user's global files (~/.claude/).
 
   parent-instructions.py run-settings --run <run-id> --start <worktree> [--keep PATH]...

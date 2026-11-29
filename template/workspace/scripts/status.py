@@ -22,6 +22,15 @@ tool knows about with certainty, and this gate is its whole enforcement — see
 Exits non-zero if anything is missing or pending, so it works as a pre-flight
 check before you close the laptop.
 
+**One exception: a run branch with no upstream is a note.** A work-start
+worktree (`add-worktree.py`) is `enabled: false` and carries a new local branch
+until the user merges it. That branch has no upstream by design, in the
+worktree's row, its parent's row, and the rows of the parent's other
+worktrees (they all share their branches). Such a
+finding reads `run branch not pushed (note)` and does not make the exit
+non-zero. Every other finding in those rows still counts. Once the worktree
+entry is removed, the kept branch is ordinary unpushed work again.
+
 WHY PYTHON, when bootstrap and guard are shell: the unpushed detector is shared
 verbatim with `delete-repo.py` (`_status_lib.pending_findings`). Two copies of a
 safety check drift, and the day they disagree you get "status says clean" and
@@ -41,7 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _status_lib import (  # noqa: E402
     LOCAL_ONLY, ROUTINE_CHECK_TTL_H, WORKSPACE_ROOT, load_repos,
-    pending_findings, routine_basis, routine_check_age_hours,
+    no_upstream_message, pending_findings, routine_basis, routine_check_age_hours,
     routine_check_fresh, routine_configured, routine_hint, routine_pending,
 )
 
@@ -49,6 +58,10 @@ from _status_lib import (  # noqa: E402
 # pending_findings(): that detector is shared verbatim with delete-repo, and an
 # unregistered routine is not a reason to refuse a deletion.
 ROUTINE = "routine"
+
+# A `no-upstream` finding on the branch of a disabled worktree entry: a note,
+# not pending work (see the module docstring). Produced here, like ROUTINE.
+RUN_BRANCH = "run-branch"
 
 WORKSPACE_LABEL = "(this workspace)"
 
@@ -134,8 +147,11 @@ def summarize(findings):
     # local-only on its own is a statement of fact, not a warning — and the tree
     # is still clean, so say so. Dropping the word "clean" here would make a
     # perfectly tidy repo with no remote look like it needed attention.
-    real = {k: v for k, v in kinds.items() if k != LOCAL_ONLY}
+    real = {k: v for k, v in kinds.items() if k not in (LOCAL_ONLY, RUN_BRANCH)}
+    note = "run branch not pushed (note)" if RUN_BRANCH in kinds else None
     if not real:
+        if note:
+            return f"clean, {note}", False
         return "clean (local-only)", False
 
     parts = []
@@ -144,7 +160,40 @@ def summarize(findings):
             label = {"ahead": "unpushed", "no-upstream": "no upstream",
                      ROUTINE: "routine not registered"}.get(kind, kind)
             parts.append(f"{label} ({real[kind]})" if real[kind] > 1 else label)
+    if note:
+        parts.append(note)
     return ", ".join(parts), True
+
+
+def run_branches(repos):
+    """{checkout path: {branch}}: the run branches each checkout can see.
+
+    A run branch is the branch of a disabled worktree entry. A linked worktree
+    shares its parent's branches, so the parent and EVERY worktree of that
+    parent see all of the parent's run branches. Each of those rows gets the
+    whole set."""
+    by_parent, members = {}, {}
+    for r in repos:
+        if r.get("type") != "worktree":
+            continue
+        parent = (r.get("parent_repo_path") or "").strip("/")
+        if not parent:
+            continue
+        members.setdefault(parent, {parent}).add((r.get("path") or r["name"]).strip("/"))
+        if not r.get("enabled", True) and r.get("branch"):
+            by_parent.setdefault(parent, set()).add(r["branch"])
+    out = {}
+    for parent, branches in by_parent.items():
+        for path in members[parent]:
+            out.setdefault(path, set()).update(branches)
+    return out
+
+
+def note_run_branches(findings, branches):
+    """Turn each `no-upstream` finding on one of `branches` into a RUN_BRANCH note."""
+    notes = {no_upstream_message(b) for b in branches}
+    return [(RUN_BRANCH, m) if k == "no-upstream" and m in notes else (k, m)
+            for k, m in findings]
 
 
 def rows(include_all):
@@ -161,10 +210,14 @@ def rows(include_all):
     # phase two" rule both live in that function now.
     pending_names = {r["name"] for r in routine_pending()}
 
-    for repo in load_repos():
+    repos = load_repos()
+    notes = run_branches(repos)
+    for repo in repos:
         d = WORKSPACE_ROOT / repo["path"]
         registered_paths.add(repo["path"].strip("/"))
         findings = pending_findings(d) if is_checkout(d) else None
+        if findings and repo["path"].strip("/") in notes:
+            findings = note_run_branches(findings, notes[repo["path"].strip("/")])
         if findings is not None and repo["name"] in pending_names:
             findings = findings + [(ROUTINE, f"routine not registered — "
                                              f"{routine_hint(repo['name'])}")]

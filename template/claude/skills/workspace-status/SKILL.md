@@ -1,6 +1,6 @@
 ---
 name: workspace-status
-description: Operate this git-workspace — the daily status run and its rollups, the remote /schedule routine and its sources list, the morning ff-only pull, and the add/delete/mute repo verbs. Use whenever adding or removing a tracked repo, setting up or debugging the scheduled routine, running or interpreting summary.md / daily-plan-summary.md, or working out which file the generator owns.
+description: Operate this git-workspace — the daily status run and its rollups, the remote /schedule routine and its sources list, the morning ff-only pull, the add/delete/mute repo verbs, and starting a background child on a task (start-work). Use whenever adding or removing a tracked repo, setting up or debugging the scheduled routine, running or interpreting summary.md / daily-plan-summary.md, or working out which file the generator owns.
 ---
 
 # Workspace status subsystem
@@ -33,6 +33,9 @@ exactly one copy to keep correct.
   non-zero and `daily-plan-summary.md` carries a banner. See §5.2 of the guide.
 - **`cd` into the child repo before running any git or build command.** Never
   operate on a child from the wrapper root.
+- **`make start-work` does not commit the wrapper.** It prints the wrapper
+  files it changed; commit them. A run's record is
+  `.workspace/runs/<id>/status.json` (guide §3).
 
 ## Orientation
 
@@ -42,6 +45,7 @@ make run | run-dry | new-work | aggregate   the status pipeline
 make pull                              fast-forward onto the routine's output
 make add-repo|delete-repo|mute-repo ARGS="…"   membership
 make add-worktree|remove-worktree ARGS="…"   a short-lived worktree, one branch per run
+make start-work ARGS="<repo> <task> --title T --prompt-file F"   a background child in a new worktree
 make routine-registered ARGS="…" | routine-check   phase two of registration
 make inject-kernel | kernel-check      the child commit kernel
 make kernel-opt-out|kernel-opt-in ARGS="<name>"   skip the kernel, or stop skipping
