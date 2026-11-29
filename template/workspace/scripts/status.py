@@ -22,9 +22,13 @@ tool knows about with certainty, and this gate is its whole enforcement — see
 Exits non-zero if anything is missing or pending, so it works as a pre-flight
 check before you close the laptop.
 
+**Work-start worktrees are rows too.** `add-worktree.py` lists them in the
+machine-local `.workspace/runs/worktrees.json`, not in `repos.yml` (`dispatch`
+decision 20), so this command reads both. Each listed worktree is a
+`worktree` row, and a missing folder reads `missing` like any entry.
+
 **One exception: a run branch with no upstream is a note.** A work-start
-worktree (`add-worktree.py`) is `enabled: false` and carries a new local branch
-until the user merges it. That branch has no upstream by design, in the
+worktree carries a new local branch until the user merges it. That branch has no upstream by design, in the
 worktree's row, its parent's row, and the rows of the parent's other
 worktrees (they all share their branches). Such a
 finding reads `run branch not pushed (note)` and does not make the exit
@@ -48,6 +52,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import _runs_lib  # noqa: E402
 from _status_lib import (  # noqa: E402
     LOCAL_ONLY, ROUTINE_CHECK_TTL_H, WORKSPACE_ROOT, load_repos,
     no_upstream_message, pending_findings, routine_basis, routine_check_age_hours,
@@ -59,7 +64,7 @@ from _status_lib import (  # noqa: E402
 # unregistered routine is not a reason to refuse a deletion.
 ROUTINE = "routine"
 
-# A `no-upstream` finding on the branch of a disabled worktree entry: a note,
+# A `no-upstream` finding on the branch of a work-start worktree: a note,
 # not pending work (see the module docstring). Produced here, like ROUTINE.
 RUN_BRANCH = "run-branch"
 
@@ -165,23 +170,31 @@ def summarize(findings):
     return ", ".join(parts), True
 
 
-def run_branches(repos):
+def local_worktrees():
+    """The work-start worktrees, as rows shaped like load_repos() entries.
+
+    Only the fields this command reads. They come from the machine-local list
+    (`_runs_lib.read_worktrees`), never from repos.yml."""
+    return [{"name": w["name"], "path": w["path"], "type": "worktree",
+             "branch": w["branch"], "parent_repo_path": w["parent_repo_path"]}
+            for w in _runs_lib.read_worktrees()]
+
+
+def run_branches(repos, work):
     """{checkout path: {branch}}: the run branches each checkout can see.
 
-    A run branch is the branch of a disabled worktree entry. A linked worktree
-    shares its parent's branches, so the parent and EVERY worktree of that
-    parent see all of the parent's run branches. Each of those rows gets the
-    whole set."""
-    by_parent, members = {}, {}
-    for r in repos:
-        if r.get("type") != "worktree":
-            continue
+    A run branch is the branch of a work-start worktree (`work`). A linked
+    worktree shares its parent's branches, so the parent and EVERY worktree of
+    that parent, registered or listed, see all of the parent's run branches.
+    Each of those rows gets the whole set."""
+    by_parent = {}
+    for w in work:
+        by_parent.setdefault(w["parent_repo_path"].strip("/"), set()).add(w["branch"])
+    members = {p: {p} for p in by_parent}
+    for r in list(repos) + list(work):
         parent = (r.get("parent_repo_path") or "").strip("/")
-        if not parent:
-            continue
-        members.setdefault(parent, {parent}).add((r.get("path") or r["name"]).strip("/"))
-        if not r.get("enabled", True) and r.get("branch"):
-            by_parent.setdefault(parent, set()).add(r["branch"])
+        if r.get("type") == "worktree" and parent in members:
+            members[parent].add((r.get("path") or r["name"]).strip("/"))
     out = {}
     for parent, branches in by_parent.items():
         for path in members[parent]:
@@ -211,8 +224,9 @@ def rows(include_all):
     pending_names = {r["name"] for r in routine_pending()}
 
     repos = load_repos()
-    notes = run_branches(repos)
-    for repo in repos:
+    work = local_worktrees()
+    notes = run_branches(repos, work)
+    for repo in repos + work:
         d = WORKSPACE_ROOT / repo["path"]
         registered_paths.add(repo["path"].strip("/"))
         findings = pending_findings(d) if is_checkout(d) else None
@@ -253,7 +267,12 @@ def main():
         refresh_routine_check(force=args.all)
 
     c = colours(sys.stdout)
-    table = rows(args.all)
+    try:
+        table = rows(args.all)
+    except _runs_lib.RunStatusError as e:
+        # Never drop a worktree from view quietly: an unreadable list fails.
+        print(f"status: cannot read the local worktree list: {e}", file=sys.stderr)
+        return 1
     width = max([len(r[0]) for r in table] + [20])
 
     print(f"{c['B']}{'NAME':<{width}} {'TYPE':<13} {'BRANCH':<20} STATE{c['X']}")

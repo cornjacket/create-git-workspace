@@ -5,7 +5,8 @@
 # the WRAPPER (parent) index:
 #   1. a whole child repo staged as a gitlink        (mode 160000)
 #   2. a `.git` directory or worktree `.git` pointer  (staged file path)
-#   3. any file living under a managed repo/worktree  (path listed in repos.yml)
+#   3. any file living under a managed repo/worktree  (path listed in repos.yml,
+#      or a work-start worktree in the machine-local .workspace/runs/worktrees.json)
 #
 # Intended as a pre-commit hook and a manual check. Read-only; it never resets.
 set -uo pipefail
@@ -38,6 +39,14 @@ managed=()
 while IFS=$'\t' read -r name type path branch parent url tags; do
   [ -n "$path" ] && managed+=("$path")
 done < <(parse_repos)
+# Work-start worktrees are not in repos.yml (dispatch decision 20). A list we
+# cannot read is a failure, not an empty list: it would hide a child.
+if ! local_paths=$(python3 "$WORKSPACE_DIR/scripts/_runs_lib.py" worktree-paths); then
+  note "cannot read the local worktree list .workspace/runs/worktrees.json"
+fi
+while IFS= read -r path; do
+  [ -n "$path" ] && managed+=("$path")
+done <<< "${local_paths:-}"
 
 if [ "${#managed[@]}" -gt 0 ]; then
   while IFS= read -r f; do

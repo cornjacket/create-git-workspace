@@ -7,9 +7,9 @@
 The leader's work-start verb (`dispatch` 002). It returns as soon as turn 1 is
 started; it does not wait for the child.
 
-  1. `add-worktree.py <repo> work/<task>`: a new branch, a worktree beside the
-     parent at `<repo>-work-<task>`, and a `type: worktree`, `enabled: false`
-     entry in repos.yml (decision 18).
+  1. `add-worktree.py <repo> work/<task> --run <id>`: a new branch, a worktree
+     beside the parent at `<repo>-work-<task>`, and an entry in the
+     machine-local list `.workspace/runs/worktrees.json` (decisions 18, 20).
   2. The run directory `.workspace/runs/<YYYY-MM-DD>-<repo>-<task>/`, with the
      prompt as `turns/1.prompt.md` (`001`).
   3. `settings.json`: the parent-instruction lister's `claudeMdExcludes`
@@ -20,20 +20,19 @@ started; it does not wait for the child.
      outlives the shell that ran this command. The turn script records the
      turn's start and exit in `status.json`.
 
-THE WRAPPER IS NOT COMMITTED HERE. Step 1 changes `.workspace/repos.yml` and
-the README roster. This verb prints the wrapper files it changed, so the
-leader can commit them.
+NO TRACKED WRAPPER FILE CHANGES (decision 20). Everything this verb makes is
+machine-local: the worktree folder (ignored by the wrapper's `/*`), its entry
+in the local list, and the run directory. There is nothing to commit.
 
-THE TITLE IS GIVEN, NOT LOOKED UP. Child repos use different task systems, so
-the leader passes the task's title with `--title`. It is written once
-(`011` gap 3).
+THE TITLE IS GIVEN, NOT LOOKED UP (decision 20, runs-2). Child repos use
+different task systems, so the leader passes the task's title with `--title`.
+It is written once (`011` gap 3).
 
 Refusals, all before anything is made: a run directory that already exists,
 `claude` not on PATH, a bad repo name or task ID, or a missing prompt.
 add-worktree.py then refuses an unregistered repo or an existing branch.
 """
 import argparse
-import hashlib
 import os
 import shutil
 import subprocess
@@ -45,7 +44,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import _runs_lib as R  # noqa: E402
 from _instructions_lib import InstructionsError, write_run_settings  # noqa: E402
-from _status_lib import WORKSPACE_ROOT, git, load_repos  # noqa: E402
+from _status_lib import WORKSPACE_ROOT  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parent
 BRANCH_PREFIX = "work/"
@@ -56,32 +55,9 @@ def branch_for(task):
     return f"{BRANCH_PREFIX}{task}"
 
 
-def wrapper_changes():
-    """{path: content hash} for every changed or untracked wrapper file.
-
-    Two snapshots, before and after, give the files THIS command changed. A
-    file that was already dirty and stays the same is not listed."""
-    tracked = git(["diff", "--name-only", "HEAD"], cwd=WORKSPACE_ROOT, check=False).stdout
-    untracked = git(["ls-files", "--others", "--exclude-standard"],
-                    cwd=WORKSPACE_ROOT, check=False).stdout
-    out = {}
-    for rel in set((tracked + untracked).splitlines()):
-        if not rel.strip():
-            continue
-        p = WORKSPACE_ROOT / rel
-        out[rel] = hashlib.sha1(p.read_bytes()).hexdigest() if p.is_file() else None
-    return out
-
-
-def find_worktree(parent, branch):
-    """The repos.yml entry add-worktree made for `branch` off `parent`."""
-    repos = load_repos()
-    parent_path = next((r["path"].strip("/") for r in repos if r["name"] == parent), parent)
-    for r in repos:
-        if (r["type"] == "worktree" and r["branch"] == branch
-                and r["parent_repo_path"].strip("/") == parent_path):
-            return r
-    return None
+def find_worktree(rid):
+    """The local-list entry add-worktree made for run `rid`."""
+    return next((w for w in R.read_worktrees() if w["run"] == rid), None)
 
 
 def spawn_turn(rid, rdir, turn=1):
@@ -142,8 +118,7 @@ def main(argv=None):
 
     # --- 1. the worktree ---
     branch = branch_for(a.task)
-    before = wrapper_changes()
-    cmd = [sys.executable, str(SCRIPTS / "add-worktree.py"), a.repo, branch]
+    cmd = [sys.executable, str(SCRIPTS / "add-worktree.py"), a.repo, branch, "--run", rid]
     if a.base:
         cmd += ["--base", a.base]
     r = subprocess.run(cmd, capture_output=True, text=True)
@@ -151,14 +126,16 @@ def main(argv=None):
     sys.stderr.write(r.stderr)
     if r.returncode != 0:
         sys.exit("start-work: add-worktree failed; no run was started.")
-    entry = find_worktree(a.repo, branch)
+    try:
+        entry = find_worktree(rid)
+    except R.RunStatusError as e:
+        entry, why = None, str(e)
+    else:
+        why = f"no entry for run {rid}"
     if entry is None:
-        sys.exit(f"start-work: add-worktree succeeded but no worktree entry for "
-                 f"branch {branch} was found in repos.yml.")
+        sys.exit(f"start-work: add-worktree succeeded but the local worktree list "
+                 f"has {why}.")
     worktree = (WORKSPACE_ROOT / entry["path"]).resolve()
-    after = wrapper_changes()
-    changed = sorted(p for p in set(before) | set(after)
-                     if before.get(p, "absent") != after.get(p, "absent"))
 
     # --- 2-4. the run directory, settings.json, the session ID ---
     try:
@@ -187,13 +164,6 @@ def main(argv=None):
     print(f"  worktree       {worktree}  (branch {branch})")
     print(f"  session        {name}  {session_id}")
     print(f"  turn script    PID {driver}; the claude PID goes into status.json")
-    print()
-    if changed:
-        print("Wrapper files this command changed (not committed; commit them):")
-        for p in changed:
-            print(f"  {p}")
-    else:
-        print("Wrapper files this command changed: none")
     return 0
 
 

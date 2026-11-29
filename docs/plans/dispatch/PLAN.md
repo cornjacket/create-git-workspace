@@ -53,16 +53,23 @@ Never append a new dated entry; overwrite._
   the launch `start-work.py` with the turn script `run-turn.py` (`8u`; live
   section `11`, opt-in with `--live`). Decision 19 records the owner's
   worktree and lister calls. `001` done (`8r`).
+- **since then (same day)** — decision 20: work-start worktrees are listed in
+  the machine-local `.workspace/runs/worktrees.json`, not in `repos.yml`. A
+  launch and a removal now change no tracked wrapper file. `make status` and
+  `guard.sh` read the list; `bootstrap.sh`, the rollup, the routine gate,
+  `sources` and the README roster do not. `002` step 1 says why the runs'
+  `status.json` files could not be the list.
 - **next concrete step** — `003`: the hook-merge check first, then the `Stop`
   hook and decision 17's `waiting`/`finished` rule. `004` runs replies
   through `run-turn.py --resume` and owns done-when 7's resume half. `005`
-  uses `remove-worktree.py`, which keeps the branch and does not check for a
-  merge (decision 19). `25` phase 1 still feeds `005`. Reading `keep` from
-  `config.yml` waits on `dogfood` `32` open question 3.
+  uses `remove-worktree.py`, which keeps the branch, does not check for a
+  merge (decision 19), and leaves the run's `status.json` in place. `25`
+  phase 1 still feeds `005`. Reading `keep` from `config.yml` waits on
+  `dogfood` `32` open question 3.
 - **files mid-edit** — none.
 - **uncommitted / unpushed** — none uncommitted; not pushed.
-- **open questions** — see **Open questions**. New for the owner: whether one
-  wrapper commit at launch is enough (see `002`, "Steps 2, 4 and 5 built").
+- **open questions** — see **Open questions**. The launch-commit question is
+  closed by decision 20: a launch makes no wrapper commit.
 
 ## Why
 
@@ -75,7 +82,7 @@ user when it stops or has a question.
 |---|---|---|
 | Input | A ready proposal | An existing task ID |
 | Output | A task or epic ID | A branch ready for review |
-| Worktree | No — the target's main checkout | Yes, registered in `repos.yml` |
+| Worktree | No — the target's main checkout | Yes, listed machine-locally (decision 20) |
 | Session | Short `claude -p`, rooted in the target | `claude -p` in the background, rooted in the worktree; each reply is `claude -p -r <id>` |
 | Back-and-forth | None | Status, questions, replies |
 
@@ -105,8 +112,8 @@ work-start worktree is that field made real.
 
 **In:**
 
-- Creating a registered worktree for a task, through the work-start worktree
-  verb (decision 18).
+- Creating a worktree for a task that the workspace can see, through the
+  work-start worktree verb (decisions 18 and 20).
 - Starting `claude -p` in the background, rooted in that worktree, and
   resuming it with `claude -p -r <id>` to answer its questions (decision 13).
 - A run directory on the workspace side for status, questions, replies, and logs.
@@ -126,7 +133,7 @@ work-start worktree is that field made real.
   `.claude/settings.local.json`. Nothing is committed in the child.
 - **Rebasing a diverged worktree.** That is `25`'s `make integrate`, typed by the
   operator, never run by the leader.
-- **Claude Code's built-in worktree (`-w`).** It bypasses `repos.yml`.
+- **Claude Code's built-in worktree (`-w`).** The workspace cannot see it.
 
 ## Tasks
 
@@ -146,7 +153,7 @@ canonical status lives in their own files, not here.
 | `dogfood` [`25`](../dogfood/25-worktree-divergence-is-invisible-debt.md) | divergence measurement, phase 1 only | see `25` |
 | `dogfood` [`32`](../dogfood/32-child-sessions-skip-parent-instructions.md) | child sessions skip the instruction files above them: the lister, and the untracked settings for user-opened tabs | see `32` |
 | 001 | the run directory and its `status.json` schema — schema in `template/workspace/scripts/_runs_lib.py` | done |
-| 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — steps 1-5 built 2026-11-28 (suite `8s`-`8u`, live section `11`); done-when 7's resume half waits on `004` | in progress |
+| 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — steps 1-5 built 2026-11-28 (suite `8s`-`8u`, live section `11`); worktrees moved to the machine-local list the same day (decision 20); done-when 7's resume half waits on `004` | in progress |
 | 003 | the `Stop` hook that writes `status.json` — gated by the hook-merge check; implements decision 17 | todo |
 | 004 | status, questions, and replies: `status.json` as the record, `claude agents` as the live view | todo |
 | 005 | end of run: branch for review, worktree removal after merge | todo |
@@ -498,6 +505,10 @@ Contents:
 | `turns/<n>.json` | turn script | stdout of `claude -p --output-format json` for turn `n` |
 | `turns/<n>.stderr` | turn script | stderr of turn `n` |
 
+Beside the run directories, `.workspace/runs/worktrees.json` lists the open
+work-start worktrees (decision 20; `002` step 1). It is not part of any one
+run.
+
 `status.json` fields. **The schema's one home is the code:**
 [`template/workspace/scripts/_runs_lib.py`](../../../template/workspace/scripts/_runs_lib.py)
 (`FIELDS`, `STATES`, `SCHEMA_VERSION`), with the atomic `write_status` and the
@@ -552,29 +563,55 @@ lives) belongs to `005`.
 Given a target repo and a task ID, the leader:
 
 1. Creates a worktree on a new branch through the work-start worktree verb,
-   so `repos.yml` registers it (decisions 2, 8 and 18).
+   and lists it in the machine-local worktree list (decisions 2, 8, 18
+   and 20).
 
-   **Built 2026-11-28** (suite section `8t`):
-   - Create: `add-worktree.py <repo> <branch> [--base REF]`
+   **Built 2026-11-28** (suite section `8t`; moved to the local list the same
+   day, decision 20):
+   - Create: `add-worktree.py <repo> <branch> [--base REF] [--run ID]`
      (`make add-worktree`). It runs `git worktree add -b` from a registered
-     `type: standard` repo and registers a `type: worktree` entry with
-     `parent_repo_path`. It refuses an existing branch: one branch per run.
+     `type: standard` repo and adds an entry with `parent_repo_path` to the
+     local list. It refuses an existing branch: one branch per run. It
+     changes no tracked wrapper file.
    - Remove: `remove-worktree.py <name>` (`make remove-worktree`). It runs
-     `git worktree remove` from the parent, then drops the entry. It refuses a
-     dirty worktree and keeps the branch.
+     `git worktree remove` from the parent, then drops the local entry. It
+     refuses a dirty worktree and keeps the branch. It handles only listed
+     worktrees; a `type: worktree` entry in `repos.yml` goes through
+     `delete-repo`.
+   - **The local list** is `.workspace/runs/worktrees.json`, under the
+     ignored run folder. Its schema and its locked read-change-write are in
+     [`_runs_lib.py`](../../../template/workspace/scripts/_runs_lib.py)
+     (`WORKTREE_FIELDS`, `read_worktrees`, `add_worktree`,
+     `remove_worktree`). Each entry holds `name`, `path`, `branch`,
+     `parent_repo_path` and `run` (the run ID, or `null`).
+   - **Why not the runs' `status.json` files.** The brief asked to use them
+     as the list if they were enough. They are not, for three reasons:
+     - `make add-worktree` can make a worktree with no run, so there is no
+       `status.json`.
+     - A run's record outlives its worktree (open question 6), and
+       `status.json` has no field that says the worktree was removed.
+     - The worktree exists before the launch writes `status.json`, so a
+       failure between the two would hide it.
+
+     The list does not copy a run's fields. Its `run` field points to the
+     run's `status.json` for the rest.
    - Naming: the entry name and path are `<repo>-<branch>`, `/` made `-`, on
      the workspace floor, beside the parent. The launch passes the branch
      `work/<task>` (decision 19, worktree-1), so a run's worktree is
      `<repo>-work-<task>`.
-   - The entry is `enabled: false` (accepted, decision 19, worktree-2). The
-     daily run, the routine gate and the `sources` list skip it, so `dogfood`
-     `12`'s three problems do not arise. `status` and `guard.sh` still cover
-     it. Its work reaches the rollup once, under the parent, after the merge.
+   - The entry is not in `repos.yml` (decision 20; it replaces the
+     `enabled: false` entry of decision 19, worktree-2). `bootstrap.sh`, the
+     daily run, the routine gate, the `sources` list and the README roster
+     never see it, so `dogfood` `12`'s three problems do not arise, and no
+     other machine meets a missing branch. `status` and `guard.sh` read the
+     local list too. An unreadable list makes both fail, not skip it. Its
+     work reaches the rollup once, under the parent, after the merge.
    - `make status` shows the run branch's missing upstream as a note, in the
      parent's row and in every worktree row of that parent (they share
      branches), and does not exit non-zero for it (decision 19, worktree-4).
    - `bootstrap.sh` now reports a worktree whose branch is missing and goes
-     on, rather than stopping the replay.
+     on, rather than stopping the replay. Work-start worktrees no longer
+     reach it; the fix stays for any `type: worktree` entry in `repos.yml`.
 2. Creates the run directory (`001`) and writes `turns/1.prompt.md`.
 3. Runs `32`'s lister and writes `settings.json`: the `Stop` hook (`003`) and
    `claudeMdExcludes` (decisions 10 and 12). The lister lists every
@@ -629,11 +666,11 @@ opt-in with `--live`):
   TEXT) [--base REF] [--keep PATH]...` (`make start-work`). It refuses, before
   it makes anything, a run directory that exists, no `claude` on `PATH`, a bad
   repo or task name, or an empty prompt or title. Then it runs
-  `add-worktree.py <repo> work/<task>`, writes `turns/1.prompt.md`,
+  `add-worktree.py <repo> work/<task> --run <id>`, writes `turns/1.prompt.md`,
   `settings.json` and `status.json` (`running`, `pid: null`, a new UUID), and
   starts the turn script.
-- `--title` is given by the leader. Child repos use different task systems, so
-  the launch does not look the title up.
+- `--title` is given by the leader (decision 20, runs-2). Child repos use
+  different task systems, so the launch does not look the title up.
 - Turn script: `run-turn.py --run <id> --turn <n> [--resume]`. `--resume` uses
   `-r <session_id>` in place of `--session-id`; the rest of the command is the
   same, so `004` runs replies through it unchanged.
@@ -653,9 +690,10 @@ opt-in with `--live`):
   `finished` during the turn, the turn script keeps it.
 - Every field goes through `_runs_lib.py`: `turn_launch`, `turn_started`,
   `turn_exited` and `exit_state` are there, beside the schema.
-- The launch does **not** commit the wrapper. `add-worktree` changes
-  `.workspace/repos.yml` and the README roster; the launch prints the wrapper
-  files it changed, so the leader commits them.
+- The launch changes **no tracked wrapper file** (decision 20). The worktree
+  folder, its local entry and the run directory are all machine-local, so a
+  run makes no wrapper commit. Suite `8u` checks that the wrapper's
+  `git status` is clean after seven launches and after a removal.
 
 **Live acceptance run** (2.1.332, 2026-11-28; `run-tests.sh --live`, one
 one-line prompt, a throwaway workspace under `mktemp -d`, removed afterwards).
@@ -664,7 +702,7 @@ Each file above the worktree held a marker phrase; the child's own
 
 | Done-when | Result |
 |---|---|
-| 1. `repos.yml` lists the worktree | pass |
+| 1. `repos.yml` lists the worktree | pass (as first built; since decision 20, the local list does, and `--live` checks that the wrapper's `git status` stays clean) |
 | 2. no trust prompt in the new worktree | pass: exit 0, a JSON result, and the transcript under the worktree's project folder |
 | 3. chosen `session_id` before turn 1 ends, equal to the JSON result's | pass |
 | 4. `claude agents --json` lists `child:<repo>:<task>` with that ID while it runs | pass |
@@ -694,7 +732,9 @@ tested against a hand-made worktree first.
 
 **Done when:**
 
-1. After launch, `repos.yml` lists the new worktree.
+1. After launch, the machine-local worktree list holds the new worktree, and
+   no tracked wrapper file has changed (decision 20; first written as
+   "`repos.yml` lists the new worktree").
 2. Turn 1 starts in the new worktree with no trust prompt.
 3. `status.json` holds the chosen `session_id` before turn 1 ends, and the
    JSON result's `session_id` is the same value.
@@ -780,14 +820,14 @@ Item 3 uses decision 17's state. Open question 5 no longer gates it.
 
 The child commits on its branch. The run is done when the branch is ready for
 review. The user reviews and merges. After the merge, the leader removes the
-worktree and its `repos.yml` entry through the work-start worktree verb
+worktree and its local-list entry through the work-start worktree verb
 (decision 18), not `12`'s.
 
 `25`'s divergence measurement reports a work-start worktree that drifts too far
 from `main` while the run is open.
 
 Acceptance: the leader never merges or pushes; a removed run leaves no
-`repos.yml` entry behind.
+local-list entry behind, and changes no tracked wrapper file (decision 20).
 
 **Removal does not check for a merge** (decision 19, worktree-3).
 `remove-worktree.py` keeps the branch, so removing the worktree loses nothing
@@ -1273,7 +1313,7 @@ registered worktree exists, a background session runs in it, and `status.json`
 tracks it. The leader shows the user the session's state and questions and
 delivers replies. The branch reaches review without the leader committing,
 merging, or pushing, and after the user merges, the worktree and its
-`repos.yml` entry go together. The suite covers launch, status, and removal.
+local-list entry go together. The suite covers launch, status, and removal.
 
 ---
 

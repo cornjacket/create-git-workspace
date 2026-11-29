@@ -32,8 +32,28 @@ never see a half-written file. Atomic replace does not merge two writers'
 changes: each writer reads, updates, and writes the whole record, and the last
 rename wins. Who writes which field, and when, is the writers' contract.
 
+THE OPEN WORK-START WORKTREES ARE LISTED HERE TOO (`dispatch` decision 20):
+
+    .workspace/runs/worktrees.json   one entry per open work-start worktree
+
+`add-worktree.py` adds an entry and `remove-worktree.py` drops it. `status.py`
+and `guard.sh` read it; nothing that reads the committed `repos.yml`
+(bootstrap, the rollup, the routine gate, `sources`, the README roster) does.
+It is a second file, not the run's `status.json`, for three reasons:
+
+  * `make add-worktree` can make a worktree with no run, so no status.json;
+  * a run's record outlives its worktree (open question 6), and status.json has
+    no field that says the worktree was removed;
+  * the worktree exists before the launch writes status.json.
+
+An entry holds what a reader needs to treat it like a `type: worktree` entry
+(WORKTREE_FIELDS), plus the run ID that made it, if any. It does not copy the
+run's other fields; follow `run` to its status.json for those.
+
 Stdlib only, so the hook can import it without the workspace's PyYAML.
 """
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -289,3 +309,122 @@ def read_status(rdir):
     except json.JSONDecodeError as e:
         raise RunStatusError(f"{p}: not valid JSON: {e}") from None
     return validate(data)
+
+
+# ---------------------------------------------------------------------------
+# The machine-local list of open work-start worktrees (decision 20).
+# ---------------------------------------------------------------------------
+WORKTREES_FILE = "worktrees.json"
+_WORKTREES_LOCK = ".worktrees.lock"
+WORKTREES_SCHEMA = 1
+
+# Every entry field, in file order: (name, allowed types, nullable).
+WORKTREE_FIELDS = (
+    ("name",             _STR, False),  # entry name, unique beside repos.yml's
+    ("path",             _STR, False),  # relative to the workspace root
+    ("branch",           _STR, False),  # the run's branch
+    ("parent_repo_path", _STR, False),  # the parent checkout, relative to the root
+    ("run",              _STR, True),   # the run ID that made it; null for none
+)
+WORKTREE_FIELD_NAMES = tuple(f[0] for f in WORKTREE_FIELDS)
+
+
+def worktrees_path(runs_dir=None):
+    """`.workspace/runs/worktrees.json`. Does not create it."""
+    return Path(runs_dir or RUNS_DIR) / WORKTREES_FILE
+
+
+def validate_worktree(entry):
+    """Raise RunStatusError unless `entry` has exactly WORKTREE_FIELDS."""
+    if not isinstance(entry, dict):
+        raise RunStatusError(f"worktree entry must be an object, got {type(entry).__name__}")
+    missing = [n for n in WORKTREE_FIELD_NAMES if n not in entry]
+    extra = sorted(set(entry) - set(WORKTREE_FIELD_NAMES))
+    if missing or extra:
+        raise RunStatusError(f"worktree entry fields: missing {missing}, unknown {extra}")
+    for name, types, nullable in WORKTREE_FIELDS:
+        v = entry[name]
+        if v is None and nullable:
+            continue
+        if not isinstance(v, types) or not v:
+            raise RunStatusError(f"worktree entry field {name!r} has bad value {v!r}")
+    return entry
+
+
+def read_worktrees(runs_dir=None):
+    """The open work-start worktrees, in the order they were added.
+
+    No file means none. A file that does not match the schema raises
+    RunStatusError: a reader must not quietly lose sight of a worktree."""
+    p = worktrees_path(runs_dir)
+    try:
+        data = json.loads(p.read_text())
+    except FileNotFoundError:
+        return []
+    except json.JSONDecodeError as e:
+        raise RunStatusError(f"{p}: not valid JSON: {e}") from None
+    if not isinstance(data, dict) or data.get("schema") != WORKTREES_SCHEMA \
+            or not isinstance(data.get("worktrees"), list):
+        raise RunStatusError(f"{p}: expected {{schema: {WORKTREES_SCHEMA}, worktrees: [...]}}")
+    return [validate_worktree(e) for e in data["worktrees"]]
+
+
+@contextlib.contextmanager
+def _worktrees_locked(runs_dir=None):
+    """Hold an exclusive lock for one read-change-write of the list.
+
+    Two launches at once each add an entry; without the lock the second
+    rename would drop the first one's entry."""
+    folder = Path(runs_dir or RUNS_DIR)
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / _WORKTREES_LOCK, "a") as fh:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        try:
+            yield folder
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def _write_worktrees(folder, entries):
+    body = json.dumps({"schema": WORKTREES_SCHEMA,
+                       "worktrees": [{n: e[n] for n in WORKTREE_FIELD_NAMES}
+                                     for e in entries]}, indent=2) + "\n"
+    return write_atomic(folder, WORKTREES_FILE, body)
+
+
+def add_worktree(*, name, path, branch, parent_repo_path, run=None, runs_dir=None):
+    """Add one entry. Refuses a name or path that is already listed."""
+    entry = validate_worktree({"name": name, "path": path, "branch": branch,
+                               "parent_repo_path": parent_repo_path, "run": run})
+    with _worktrees_locked(runs_dir) as folder:
+        entries = read_worktrees(folder)
+        for e in entries:
+            if e["name"] == name or e["path"] == path:
+                raise RunStatusError(
+                    f"worktree '{e['name']}' at {e['path']} is already listed")
+        _write_worktrees(folder, entries + [entry])
+    return entry
+
+
+def remove_worktree(name, runs_dir=None):
+    """Drop the entry named `name`. Returns it, or None if it was not listed."""
+    with _worktrees_locked(runs_dir) as folder:
+        entries = read_worktrees(folder)
+        hit = next((e for e in entries if e["name"] == name), None)
+        if hit is not None:
+            _write_worktrees(folder, [e for e in entries if e is not hit])
+    return hit
+
+
+if __name__ == "__main__":
+    # `_runs_lib.py worktree-paths`: one listed path per line, for guard.sh.
+    import sys
+    if sys.argv[1:] == ["worktree-paths"]:
+        try:
+            _listed = read_worktrees()
+        except RunStatusError as _err:
+            sys.exit(f"_runs_lib: {_err}")
+        for _e in _listed:
+            print(_e["path"])
+    else:
+        sys.exit("usage: _runs_lib.py worktree-paths")

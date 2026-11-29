@@ -2545,18 +2545,21 @@ $listed" "$got"
 }
 
 # ---------------------------------------------------------------------------
-# 8t. Work start's short-lived worktree verb (dispatch 002 step 1, decision 18)
+# 8t. Work start's short-lived worktree verb (dispatch 002 step 1, decisions 18, 20)
 #
 # add-worktree.py makes a worktree of a registered standard repo on a NEW
-# branch and registers a `type: worktree`, `enabled: false` entry.
+# branch and lists it in the MACHINE-LOCAL .workspace/runs/worktrees.json.
 # remove-worktree.py removes it from the parent and drops the entry, refuses a
-# dirty worktree, and keeps the branch. The entry must stay out of the daily
-# run (dogfood 12's three problems) and inside status and guard.sh.
+# dirty worktree, and keeps the branch. Neither changes a tracked wrapper file
+# (decision 20). The entry stays out of everything that reads repos.yml
+# (bootstrap, the rollup, the routine gate, sources, the README roster) and
+# inside status and guard.sh.
 # ---------------------------------------------------------------------------
 test_worktree_verbs() {
   section "8t. Short-lived worktree verb (dispatch 002 step 1)"
   local ws; ws=$(new_ws ws-wt)
   local S="$ws/.workspace/scripts" Y="$ws/.workspace/repos.yml"
+  local L="$ws/.workspace/runs/worktrees.json"
   local bare="$SANDBOX/origin-wt.git"
   bare_origin "$bare"
   python3 "$S/add-repo.py" "$bare" --name alpha >/dev/null 2>&1
@@ -2564,11 +2567,14 @@ test_worktree_verbs() {
   git -C "$ws/alpha" -c user.email="$TEST_AUTHOR" -c user.name=Dev \
     commit -qm "docs(claude): commit-discipline kernel"
   git -C "$ws/alpha" push -q origin main
-  local header_before; header_before=$(grep -c '^#' "$Y")
+  git -C "$ws" add -A
+  git -C "$ws" -c user.email="$TEST_AUTHOR" -c user.name=Dev commit -qm "workspace: add alpha"
+  local yml_before readme_before
+  yml_before=$(file_hash "$Y"); readme_before=$(file_hash "$ws/README.md")
   local sources_before
   sources_before=$(cd "$S" && python3 -c 'import _status_lib as L; print(L.expected_sources())')
 
-  # --- create + register ---
+  # --- create + list ---
   local out rc
   out=$(python3 "$S/add-worktree.py" alpha work/31 2>&1); rc=$?
   assert_eq "add-worktree exits 0" "0" "$rc"
@@ -2580,26 +2586,36 @@ test_worktree_verbs() {
     "$(git -C "$ws/alpha" rev-parse main)" "$(git -C "$wt" rev-parse HEAD)"
   local got
   got=$(cd "$S" && python3 -c '
-import _status_lib as L
-r = next(r for r in L.load_repos() if r["name"] == "alpha-work-31")
-print(r["path"], r["type"], r["branch"], r["parent_repo_path"], r["enabled"])')
-  assert_eq "...and registers a type: worktree entry with parent_repo_path, enabled: false" \
-    "alpha-work-31 worktree work/31 alpha False" "$got"
-  assert_eq "repos.yml comments survive the edit" "$header_before" "$(grep -c '^#' "$Y")"
+import _runs_lib as R
+w = next(w for w in R.read_worktrees() if w["name"] == "alpha-work-31")
+print(w["path"], w["branch"], w["parent_repo_path"], w["run"])')
+  assert_eq "...and lists it in the local list, with parent_repo_path (decision 20)" \
+    "alpha-work-31 work/31 alpha None" "$got"
+  assert_eq "...not in repos.yml" "$yml_before" "$(file_hash "$Y")"
+  assert_eq "...not in the README roster" "$readme_before" "$(file_hash "$ws/README.md")"
+  assert_empty "...so the wrapper's git status stays clean" "$(git -C "$ws" status --porcelain)"
+  if git -C "$ws" check-ignore -q .workspace/runs/worktrees.json; then
+    ok "...the list is under the ignored .workspace/runs/"
+  else bad "...the list is under the ignored .workspace/runs/" "not ignored"; fi
   assert_no_file "...and seeds no plan slot (the daily run skips it)" \
     "$ws/.workspace/daily-plans/alpha-work-31"
 
   # --- refusals on create ---
-  local before; before=$(file_hash "$Y")
+  local before; before=$(file_hash "$L")
   assert_fails "add-worktree refuses an existing branch (one branch per run)" \
     python3 "$S/add-worktree.py" alpha work/31 --name other
   assert_fails "add-worktree refuses an unregistered repo" \
     python3 "$S/add-worktree.py" nosuch work/1
-  assert_fails "add-worktree refuses a worktree entry as the parent" \
+  assert_fails "add-worktree refuses a listed worktree as the parent" \
     python3 "$S/add-worktree.py" alpha-work-31 work/2
+  assert_fails "add-worktree refuses a name already in the local list" \
+    python3 "$S/add-worktree.py" alpha work/5 --name alpha-work-31
+  assert_fails "add-worktree refuses a name already in repos.yml" \
+    python3 "$S/add-worktree.py" alpha work/6 --name alpha
   assert_fails "add-worktree refuses a bad base, and" \
     python3 "$S/add-worktree.py" alpha work/3 --base no-such-ref
-  assert_eq "...no refusal touched repos.yml" "$before" "$(file_hash "$Y")"
+  assert_eq "...no refusal touched the local list" "$before" "$(file_hash "$L")"
+  assert_eq "...or repos.yml" "$yml_before" "$(file_hash "$Y")"
   assert_no_file "...or left a worktree behind" "$ws/alpha-work-3"
 
   # --- make lists both verbs ---
@@ -2607,23 +2623,29 @@ print(r["path"], r["type"], r["branch"], r["parent_repo_path"], r["enabled"])')
   assert_grep "make (no target) lists add-worktree" 'add-worktree' <(printf '%s\n' "$out")
   assert_grep "make (no target) lists remove-worktree" 'remove-worktree' <(printf '%s\n' "$out")
 
-  # --- dogfood 12's three problems: the daily run skips the entry ---
+  # --- nothing that reads repos.yml sees it ---
   # A routine makes the gate live: alpha's flag is false, so alpha is pending,
   # and the worktree must not be pending beside it.
   printf 'routine_url: https://claude.ai/code/routines/trig_TEST\n' >> "$ws/.workspace/config.yml"
   got=$(cd "$S" && python3 -c '
 import _status_lib as L
-print(" ".join(r["name"] for r in L.enabled_repos()))
+print(" ".join(r["name"] for r in L.load_repos()))
 print(" ".join(r["name"] for r in L.routine_pending()))
 print(L.expected_sources())
 print(" ".join(e["name"] for e in L.gather_report(today="2026-11-28")))')
-  assert_eq "the rollup, routine gate and sources list skip the worktree" \
+  assert_eq "repos.yml readers, the rollup, routine gate and sources list skip the worktree" \
     "alpha
 alpha
 $sources_before
 alpha" "$got"
-  out=$(cd / && "$S/status.py" 2>&1)
-  assert_grep "status still shows the worktree row" '^alpha-work-31 +worktree +work/31 ' \
+  python3 "$S/render-readme.py" >/dev/null 2>&1
+  assert_no_grep "...and so does a fresh README roster" 'alpha-work-31' "$ws/README.md"
+  git -C "$ws" checkout -q -- .workspace/config.yml README.md
+  out=$(cd / && "$S/status.py" --no-verify 2>&1)
+  assert_grep "status still shows the worktree row, from the local list" \
+    '^alpha-work-31 +worktree +work/31 ' <(printf '%s\n' "$out")
+  out=$(cd / && "$S/status.py" --no-verify --all 2>&1)
+  assert_no_grep "...and --all does not call it unregistered" 'alpha-work-31 +unregistered' \
     <(printf '%s\n' "$out")
 
   # --- guard.sh protects it like any child ---
@@ -2632,66 +2654,82 @@ alpha" "$got"
   git -C "$ws" add -f alpha-work-31 2>/dev/null
   out=$(cd / && "$S/guard.sh" 2>&1); rc=$?
   assert_eq "guard.sh refuses the worktree staged into the wrapper" "1" "$rc"
-  assert_grep "...and names its managed path" "managed repo 'alpha-work-31'" \
+  assert_grep "...and names its listed path" "managed repo 'alpha-work-31'" \
     <(printf '%s\n' "$out")
   git -C "$ws" rm -rq --cached alpha-work-31
+  out=$(cd / && "$S/guard.sh" 2>&1); rc=$?
+  assert_eq "guard.sh passes once it is unstaged" "0" "$rc"
+  cp "$L" "$SANDBOX/worktrees.json.bak"; echo '{not json' > "$L"
+  out=$(cd / && "$S/guard.sh" 2>&1); rc=$?
+  assert_eq "guard.sh fails on an unreadable local list, rather than skip it" "1" "$rc"
+  out=$(cd / && "$S/status.py" --no-verify 2>&1); rc=$?
+  assert_eq "...and so does status" "1" "$rc"
+  cp "$SANDBOX/worktrees.json.bak" "$L"
   echo hi > "$wt/new.txt"
 
   # --- remove refuses a dirty worktree ---
-  before=$(file_hash "$Y")
+  before=$(file_hash "$L")
   assert_fails "remove-worktree refuses a dirty worktree" \
     python3 "$S/remove-worktree.py" alpha-work-31
   assert_file "...the worktree survives" "$wt/new.txt"
-  assert_eq "...and repos.yml is unchanged" "$before" "$(file_hash "$Y")"
+  assert_eq "...and the local list is unchanged" "$before" "$(file_hash "$L")"
   rm -f "$wt/new.txt"
 
-  # --- bootstrap replay ---
+  # --- bootstrap ignores the local list ---
   out=$("$S/bootstrap.sh" 2>&1); rc=$?
-  assert_eq "bootstrap exits 0 with the worktree present" "0" "$rc"
-  assert_grep "...and skips it" 'skip +alpha-work-31 .*worktree already present' \
+  assert_eq "bootstrap exits 0 with a work-start worktree present" "0" "$rc"
+  assert_no_grep "...and never names it" 'alpha-work-31' <(printf '%s\n' "$out")
+
+  # --- bootstrap still reports a repos.yml worktree whose branch is missing ---
+  # A long-lived `type: worktree` entry (dogfood 12) stays in repos.yml. On a
+  # machine without its branch, bootstrap says so and finishes the replay.
+  python3 - "$S" <<'PY'
+import sys; sys.path.insert(0, sys.argv[1])
+import _repos_edit as R, _status_lib as L
+t = L.REPOS_YML.read_text()
+L.REPOS_YML.write_text(R.append_entry(t, R.render_entry([
+    ("name", "alpha-lts"), ("path", "alpha-lts"), ("type", "worktree"),
+    ("branch", "lts/9"), ("parent_repo_path", "alpha")])))
+PY
+  out=$("$S/bootstrap.sh" 2>&1); rc=$?
+  assert_eq "bootstrap does not stop on a worktree branch that is not there" "0" "$rc"
+  assert_grep "...it prints an ERROR for that entry" 'ERROR +alpha-lts .*not found' \
     <(printf '%s\n' "$out")
-  # Same machine, folder lost: the local branch is still there to replay.
+  assert_grep "...and finishes the replay" 'Bootstrap complete' <(printf '%s\n' "$out")
+  assert_fails "remove-worktree refuses a repos.yml worktree entry (use delete-repo)" \
+    python3 "$S/remove-worktree.py" alpha-lts
+  git -C "$ws" checkout -q -- .workspace/repos.yml
+
+  # --- remove ---
   echo c > "$wt/c.txt"
   git -C "$wt" add c.txt
   git -C "$wt" -c user.email="$TEST_AUTHOR" -c user.name=Dev commit -qm "feat: run work"
   local tip; tip=$(git -C "$wt" rev-parse HEAD)
-  git -C "$ws/alpha" worktree remove "$wt"
-  out=$("$S/bootstrap.sh" 2>&1); rc=$?
-  assert_eq "bootstrap re-adds a lost worktree from its branch" "0" "$rc"
-  assert_eq "...at the branch's commit" "$tip" "$(git -C "$wt" rev-parse HEAD 2>/dev/null)"
-  # New machine: the branch never left the first one. Bootstrap says so and goes on.
   python3 "$S/add-worktree.py" alpha work/32 >/dev/null 2>&1
   git -C "$ws/alpha" worktree remove "$ws/alpha-work-32"
-  git -C "$ws/alpha" branch -q -D work/32
-  out=$("$S/bootstrap.sh" 2>&1); rc=$?
-  assert_eq "bootstrap does not stop on a branch that is not there" "0" "$rc"
-  assert_grep "...it prints an ERROR for that entry" 'ERROR +alpha-work-32 .*not found' \
-    <(printf '%s\n' "$out")
-  assert_grep "...and finishes the replay" 'Bootstrap complete' <(printf '%s\n' "$out")
-
-  # --- remove ---
   out=$(python3 "$S/remove-worktree.py" alpha-work-32 2>&1); rc=$?
   assert_eq "remove-worktree drops an entry whose folder is gone" "0" "$rc"
-  assert_no_grep "...from repos.yml" 'name: alpha-work-32$' "$Y"
+  assert_no_grep "...from the local list" '"alpha-work-32"' "$L"
   assert_fails "remove-worktree refuses a standard entry" \
     python3 "$S/remove-worktree.py" alpha
+  assert_fails "remove-worktree refuses a name it does not list" \
+    python3 "$S/remove-worktree.py" nosuch
   out=$(python3 "$S/remove-worktree.py" alpha-work-31 2>&1); rc=$?
   assert_eq "remove-worktree removes a clean worktree" "0" "$rc"
   assert_no_file "...its folder" "$wt"
-  assert_no_grep "...its entry" 'name: alpha-work-31$' "$Y"
+  assert_no_grep "...its entry" 'alpha-work-31' "$L"
   assert_no_grep "...and git's record of it" 'alpha-work-31' \
     <(git -C "$ws/alpha" worktree list)
   assert_eq "...and keeps the branch, with its commit" "$tip" \
     "$(git -C "$ws/alpha" rev-parse --verify --quiet work/31)"
-  assert_eq "...leaving only the parent registered" "alpha" \
-    "$(cd "$S" && python3 -c 'import _status_lib as L; print(" ".join(r["name"] for r in L.load_repos()))')"
-  assert_eq "repos.yml comments survive the removals" "$header_before" "$(grep -c '^#' "$Y")"
+  assert_eq "...leaving repos.yml as it was" "$yml_before" "$(file_hash "$Y")"
+  assert_empty "...and the wrapper's git status clean" "$(git -C "$ws" status --porcelain)"
 }
 
 # ---------------------------------------------------------------------------
 # 8u. The launch and the turn script (dispatch 002 steps 2, 4, 5)
 #
-# start-work.py makes the worktree, the run directory, settings.json and the
+# start-work.py makes the worktree (listed machine-locally, decision 20), the run directory, settings.json and the
 # session ID, starts turn 1 detached through run-turn.py, and returns at once.
 # run-turn.py records each turn's start and exit in status.json. `claude` is a
 # STUB on PATH: no network, no tokens. The stub logs its argv, cwd and stdin,
@@ -2807,21 +2845,21 @@ test_start_work() {
   if python3 -c 'import sys; sys.exit(0 if float(sys.argv[2]) - float(sys.argv[1]) < 10 else 1)' "$t0" "$t1"; then
     ok "...in under 10 s, though the turn has not ended"
   else bad "...in under 10 s, though the turn has not ended" "took $t0 -> $t1"; fi
-  assert_grep "...and prints the wrapper files it changed" '^  \.workspace/repos\.yml$' \
+  assert_empty "...and changes no tracked wrapper file (decision 20)" \
+    "$(git -C "$ws" status --porcelain)"
+  assert_eq "...repos.yml included" "$before" "$(file_hash "$Y")"
+  assert_no_grep "...and prints no wrapper files to commit" 'Wrapper files' \
     <(printf '%s\n' "$out")
-  assert_grep "...README.md among them" '^  README\.md$' <(printf '%s\n' "$out")
-  assert_eq "...which are exactly the wrapper's changes (the run directory is ignored)" \
-    " M .workspace/repos.yml
- M README.md" "$(git -C "$ws" status --porcelain)"
 
-  # done-when 1: repos.yml lists the worktree, named <repo>-work-<task>.
+  # done-when 1 (as amended by decision 20): the local list names the
+  # worktree <repo>-work-<task>, and links it to this run.
   local wt="$ws/alpha-work-31"
-  assert_eq "repos.yml lists the worktree, enabled: false (done-when 1)" \
-    "alpha-work-31 worktree work/31 False" \
+  assert_eq "the local worktree list holds the worktree and its run (done-when 1)" \
+    "alpha-work-31 work/31 alpha $day-alpha-31" \
     "$(cd "$S" && python3 -c '
-import _status_lib as L
-r = next(r for r in L.load_repos() if r["name"] == "alpha-work-31")
-print(r["path"], r["type"], r["branch"], r["enabled"])')"
+import _runs_lib as R
+w = next(w for w in R.read_worktrees() if w["name"] == "alpha-work-31")
+print(w["path"], w["branch"], w["parent_repo_path"], w["run"])')"
 
   # The record before turn 1 ends: the chosen session ID (done-when 3).
   local sid; sid=$(run_field "$rd" session_id)
@@ -2886,10 +2924,11 @@ $(cat "$brief")" "$got"
   rm -f "$gate"
 
   # --- one run per repo, task and day ---
-  before=$(file_hash "$Y")
+  local L="$ws/.workspace/runs/worktrees.json"
+  before=$(file_hash "$L")
   assert_fails "a second launch of the same task the same day is refused" \
     env PATH="$stub:$PATH" python3 "$S/start-work.py" alpha 31 --title T --prompt p
-  assert_eq "...before add-worktree runs" "$before" "$(file_hash "$Y")"
+  assert_eq "...before add-worktree runs" "$before" "$(file_hash "$L")"
 
   # --- turn 2 through the same script, resumed (004 reuses it) ---
   printf 'Answer: yes.\n' > "$rd/turns/2.prompt.md"
@@ -2960,8 +2999,8 @@ s = R.read_status(sys.argv[2]); s["state"] = R.FINISHED; R.write_status(sys.argv
     python3 "$S/run-turn.py" --run "$day-alpha-99" --turn 1
 
   # --- make status: a run branch is a note, not a failure (worktree-4) ---
-  git -C "$ws" add -A
-  git -C "$ws" -c user.email="$TEST_AUTHOR" -c user.name=Dev commit -qm "workspace: runs"
+  assert_empty "after seven launches the wrapper's git status is still clean" \
+    "$(git -C "$ws" status --porcelain)"
   out=$(cd / && "$S/status.py" --no-verify 2>&1); rc=$?
   assert_eq "status exits 0 when the only finding is a run branch with no upstream" "0" "$rc"
   assert_grep "...it notes the worktree's branch" '^alpha-work-31 +worktree +work/31 +clean, run branch not pushed \(note\)' \
@@ -2974,9 +3013,19 @@ s = R.read_status(sys.argv[2]); s["state"] = R.FINISHED; R.write_status(sys.argv
   assert_grep "...shown beside the note" '^alpha-work-31 .*dirty, run branch not pushed \(note\)' \
     <(printf '%s\n' "$out")
   rm -f "$wt/dirt.txt"
-  python3 "$S/remove-worktree.py" alpha-work-31 >/dev/null 2>&1
+  out=$(python3 "$S/remove-worktree.py" alpha-work-31 2>&1); rc=$?
+  assert_eq "remove-worktree removes the run's worktree" "0" "$rc"
+  local t
+  for t in 42 43 44 45 46 47; do
+    python3 "$S/remove-worktree.py" "alpha-work-$t" >/dev/null 2>&1
+  done
+  assert_eq "...and the other runs' worktrees go the same way" "[]" \
+    "$(cd "$S" && python3 -c 'import _runs_lib as R; print(R.read_worktrees())')"
+  assert_empty "...and the wrapper's git status is clean after removal" \
+    "$(git -C "$ws" status --porcelain)"
+  assert_file "...the run's own record stays" "$rd/status.json"
   out=$(cd / && "$S/status.py" --no-verify -v 2>&1); rc=$?
-  assert_eq "once the entry is removed, the kept branch is pending work again" "1" "$rc"
+  assert_eq "once the entry is removed, the kept branches are pending work again" "1" "$rc"
   assert_grep "...shown as no upstream in the parent" "branch 'work/31' has no upstream" \
     <(printf '%s\n' "$out")
 }
@@ -3153,6 +3202,8 @@ test_live_start_work() {
   git -C "$seed" branch -M main; git -C "$seed" remote add origin "$bare"
   git -C "$seed" push -q origin main
   python3 "$S/add-repo.py" "$bare" --name kid --no-kernel >/dev/null 2>&1
+  git -C "$ws" add -A
+  git -C "$ws" -c user.email="$TEST_AUTHOR" -c user.name=Dev commit -qm "workspace: add kid"
 
   local prompt="Do not use any tools. List every phrase of the form WORD-MARKER-WORD that appears in your instructions or context, one per line, or reply NONE."
   local out rc
@@ -3182,7 +3233,10 @@ for e in json.load(sys.stdin):
     "$rd/turns/1.json" 2>&1 | sed 's/^/        /'
 
   # done-when 1, 3, 5.
-  assert_grep "live: repos.yml lists the worktree (done-when 1)" 'name: kid-work-1$' "$ws/.workspace/repos.yml"
+  assert_grep "live: the local worktree list holds the worktree (done-when 1)" '"name": "kid-work-1"' \
+    "$ws/.workspace/runs/worktrees.json"
+  assert_empty "live: ...and the wrapper's git status is clean (decision 20)" \
+    "$(git -C "$ws" status --porcelain)"
   assert_eq "live: the JSON result's session_id is status.json's (done-when 3)" "$sid" \
     "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["session_id"])' "$rd/turns/1.json" 2>&1)"
   assert_eq "live: after exit, status.json holds exit_code, result_file and a state (done-when 5)" \

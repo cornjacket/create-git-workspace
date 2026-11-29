@@ -76,10 +76,10 @@ mute-repo: ## quiet a repo in the rollup   ARGS="<name> [--skip|--unmute]"
 	@python3 $(SCRIPTS)/mute-repo.py $(ARGS)
 
 # Work start's short-lived worktree (dispatch decision 18): one branch per run.
-add-worktree: ## make + register a short-lived worktree on a new branch   ARGS="<repo> <branch> [--base REF]"
+add-worktree: ## make + list (machine-local) a short-lived worktree on a new branch   ARGS="<repo> <branch> [--base REF]"
 	@python3 $(SCRIPTS)/add-worktree.py $(ARGS)
 
-remove-worktree: ## remove a worktree + its entry, keeping the branch   ARGS="<name>"
+remove-worktree: ## remove a work-start worktree + its local entry, keeping the branch   ARGS="<name>"
 	@python3 $(SCRIPTS)/remove-worktree.py $(ARGS)
 
 # Work start (dispatch 002): worktree + run directory + turn 1 in the background.

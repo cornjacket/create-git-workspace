@@ -46,7 +46,9 @@ child, so the wrapper can never accidentally swallow one.
 │   ├── prompts/           the summariser prompts the run feeds to `claude -p`
 │   ├── scripts/           every verb (§2)
 │   ├── templates/         the commit kernel injected into child repos (§7)
-│   └── state/             runtime: state.json (the commit window)
+│   ├── state/             runtime: state.json (the commit window)
+│   └── runs/              MACHINE-LOCAL, ignored: one folder per background
+│                          child run, and worktrees.json (open work-start worktrees)
 └── <child repos>/         managed checkouts — ignored by git
 ```
 
@@ -54,6 +56,13 @@ Two checkout kinds are declared in `repos.yml`: **standard** (a normal clone) an
 **worktree** (a linked worktree; `parent_repo_path` names the repo it hangs off).
 A worktree's `.git` is a **file**, not a directory — test `[ -e <path>/.git ]`,
 never `[ -d ... ]`, or every worktree silently disappears from your loop.
+
+A **work-start worktree** (`add-worktree.py`, `start-work.py`) is the
+exception: it is not in `repos.yml`. It is listed in the machine-local
+`.workspace/runs/worktrees.json`, because its branch and run exist only on the
+machine that made it. `make status` and `guard.sh` read that list too.
+`bootstrap.sh`, the daily run, the routine gate, `sources` and the README
+roster do not.
 
 ## 2. Command surface
 
@@ -122,24 +131,32 @@ so its comments and ordering survive.
   days it did not move) and `--skip`, which sets `enabled: false` and drops it
   from the run entirely. `--unmute` restores both.
 - **`add-worktree.py <repo> <branch> [--base REF]`** — make a **short-lived**
-  worktree of a registered `type: standard` repo, on a **new** branch, and
-  register it as `type: worktree` with `parent_repo_path`. One branch per run:
-  an existing branch is refused. The entry name and path default to
-  `<repo>-<branch>`, with `/` made `-` (`work/31` → `alpha-work-31`), on the
-  workspace floor. The entry is `enabled: false`, so the daily run skips it:
-  no `UNAVAILABLE` row remotely, no `routine_registered` debt, and no second
-  copy of the branch's history in the rollup. Its work reaches the rollup once,
-  under the parent, after the merge. `make status` and `guard.sh` still cover it.
+  worktree of a registered `type: standard` repo, on a **new** branch, and list
+  it in the machine-local `.workspace/runs/worktrees.json` with
+  `parent_repo_path`. It changes **no tracked wrapper file**: not `repos.yml`,
+  not the README roster. One branch per run: an existing branch is refused. The
+  entry name and path default to `<repo>-<branch>`, with `/` made `-`
+  (`work/31` → `alpha-work-31`), on the workspace floor. Because the entry is
+  not in `repos.yml`, the daily run never sees it: no `UNAVAILABLE` row
+  remotely, no `routine_registered` debt, no second copy of the branch's history
+  in the rollup, and no `bootstrap.sh` error on another machine. Its work
+  reaches the rollup once, under the parent, after the merge. `make status` and
+  `guard.sh` still cover it.
 - **`remove-worktree.py <name>`** — `git worktree remove` from the parent, then
-  drop the entry. It **refuses** a dirty worktree. It **keeps the branch**: the
-  commits live in the parent repo, so nothing committed is lost. If the folder
-  is already gone, it drops only the entry. On a new machine, `bootstrap.sh`
-  replays the entry only if the branch exists there or on the remote; if not,
-  it prints an `ERROR` line and goes on.
+  drop the entry from the local list. It **refuses** a dirty worktree. It
+  **keeps the branch**: the commits live in the parent repo, so nothing
+  committed is lost. If the folder is already gone, it drops only the entry. It
+  handles only work-start worktrees; a `type: worktree` entry in `repos.yml`
+  goes through `delete-repo.py`. The run's record stays. For a `type: worktree`
+  entry in `repos.yml`, `bootstrap.sh` replays it only if the branch exists
+  locally or on the remote; if not, it prints an `ERROR` line and goes on.
 - **`start-work.py <repo> <task> --title T --prompt-file F`** — start a
   background child session on one task (`make start-work`). It returns at
-  once, and it does not commit the wrapper. In order:
-  1. `add-worktree.py <repo> work/<task>`: worktree `<repo>-work-<task>`.
+  once, and it changes no tracked wrapper file, so there is nothing to commit.
+  The leader passes the task's title with `--title`; the launch does not look
+  it up. In order:
+  1. `add-worktree.py <repo> work/<task> --run <id>`: worktree
+     `<repo>-work-<task>`, listed with the run's ID.
   2. The run directory `.workspace/runs/<date>-<repo>-<task>/`, with the prompt
      as `turns/1.prompt.md`. It is machine-local and ignored by the wrapper.
   3. `settings.json`: the parent instruction files as `claudeMdExcludes`.
@@ -153,13 +170,11 @@ so its comments and ordering survive.
   and the PID at the start; the exit code, the result file and `pid: null` at
   the exit. A non-zero exit, or an empty or non-JSON result, gives `stopped`.
   A clean exit gives `waiting`: read the result. `kill <pid>` gives `stopped`.
-  The command prints the wrapper files it changed (`repos.yml`, `README.md`).
-  Commit them.
 
   While a run is open, its branch has no upstream. `make status` shows that as
   `run branch not pushed (note)`, in the parent's row and in every worktree
-  row of that parent (they share branches), and does not exit non-zero for it. After `remove-worktree`, the kept branch
-  is ordinary unpushed work again.
+  row of that parent (they share branches), and does not exit non-zero for it.
+  After `remove-worktree`, the kept branch is ordinary unpushed work again.
 
 `repos.yml` entries also carry `priority`, which orders the "At a glance" table
 in `daily-plan-summary.md`, and `description` — one line of "what is this repo",

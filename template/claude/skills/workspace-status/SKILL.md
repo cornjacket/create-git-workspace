@@ -21,7 +21,6 @@ exactly one copy to keep correct.
 
 - **Never hand-edit `.workspace/repos.yml`.** It is a lockfile the verbs
   (`add-repo.py` / `delete-repo.py` / `mute-repo.py` / `routine-registered.py` /
-  `add-worktree.py` / `remove-worktree.py` /
   `inject-kernel.py --opt-out|--opt-in`) maintain and
   `bootstrap.sh` replays onto a new machine.
 - **Never hand-write `summary.md` or `daily-plan-summary.md`.** They are runtime
@@ -33,8 +32,10 @@ exactly one copy to keep correct.
   non-zero and `daily-plan-summary.md` carries a banner. See §5.2 of the guide.
 - **`cd` into the child repo before running any git or build command.** Never
   operate on a child from the wrapper root.
-- **`make start-work` does not commit the wrapper.** It prints the wrapper
-  files it changed; commit them. A run's record is
+- **Work-start worktrees are machine-local.** `add-worktree` / `remove-worktree`
+  and `make start-work` list them in `.workspace/runs/worktrees.json`, not in
+  `repos.yml`, and change no tracked wrapper file: there is nothing to commit.
+  `make status` and `guard.sh` still see them. A run's record is
   `.workspace/runs/<id>/status.json` (guide §3).
 
 ## Orientation
