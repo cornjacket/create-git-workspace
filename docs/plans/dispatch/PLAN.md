@@ -56,7 +56,8 @@ Never append a new dated entry; overwrite._
 - **earlier the same day** — `002` steps 1-5 (suite `8s`-`8u`), decision 20's
   machine-local worktree list, and `001` (`8r`). `002`'s done-when 7 resume
   half still waits on `004`.
-- **next concrete step** — `004`: replies through `run-turn.py --resume`,
+- **next concrete step** — `004`, then `011` on its reader (decision 21).
+  `004`: replies through `run-turn.py --resume`,
   `make runs`, and the status display. Its reader must tell a live turn by
   `pid` and `exit_code`, not by `state`: the hook sets `waiting` or
   `finished` just before the process exits. `hook_turn` below `turn` means
@@ -137,7 +138,7 @@ work-start worktree is that field made real.
 In build order.
 
 `009` is done (decision 14), and `001`-`004` were revised to match it on
-2026-11-28. `001` is done (2026-11-28). `002` and `003` are built; `004` is next. The three pulled-in
+2026-11-28. `001` is done (2026-11-28). `002` and `003` are built; `004` is next, then `011` (decision 21). The three pulled-in
 tasks gate `002` (`12`, `32`) and `005` (`12`, `25`). Their
 canonical status lives in their own files, not here.
 
@@ -145,7 +146,6 @@ canonical status lives in their own files, not here.
 |---|---|---|
 | 009 | question: do Claude Code's built-in background sessions already do part of work start? | done — decision 14 |
 | 010 | need: a cap on how many child sessions the leader runs at once — place in build order not yet decided; decision 14 does not settle it | todo |
-| 011 | need: a periodic, read-only status dashboard for the leader and its children — `009` dependency met; reuses `004`'s reader; place in build order not yet decided | todo |
 | `dogfood` [`12`](../dogfood/12-worktree-membership.md) | the long-lived bare-clone worktree verb — not built now (decision 18); work start has its own verb, `002` step 1 | see `12` |
 | `dogfood` [`25`](../dogfood/25-worktree-divergence-is-invisible-debt.md) | divergence measurement, phase 1 only | see `25` |
 | `dogfood` [`32`](../dogfood/32-child-sessions-skip-parent-instructions.md) | child sessions skip the instruction files above them: the lister, and the untracked settings for user-opened tabs | see `32` |
@@ -153,6 +153,7 @@ canonical status lives in their own files, not here.
 | 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — steps 1-5 built 2026-11-28 (suite `8s`-`8u`, live section `11`); worktrees moved to the machine-local list the same day (decision 20); done-when 7's resume half waits on `004` | in progress |
 | 003 | the `Stop` hook that writes `status.json` — merge check passed (2.1.332); `stop-hook.py` built 2026-11-28 (suite `8v`, live section `11`); implements decision 17 | built, not closed |
 | 004 | status, questions, and replies: `status.json` as the record, `claude agents` as the live view | todo |
+| 011 | need: a periodic, read-only status dashboard for the leader and its children — built right after `004`, on `004`'s reader (decision 21): a watch view and a push alert | todo |
 | 005 | end of run: branch for review, worktree removal after merge | todo |
 | 006 | the leader skill gains work start | todo |
 | 007 | acceptance tests | todo |
@@ -371,8 +372,8 @@ default, and what the leader does at the cap. The decision is written into
 
 Filed 2026-11-27 from the workspace leader's triage task `00e897`. This task
 records a need and what already exists. It does not design or build anything.
-**Depends on `009`**: its answer can change what the dashboard reads. Its place
-in the build order is not decided.
+**Depends on `009`**: its answer can change what the dashboard reads. It is
+built right after `004`, on `004`'s reader (decision 21).
 
 **Owner decision (2026-11-27).** Hand this to `dispatch`. No interim work.
 
@@ -385,6 +386,20 @@ in the build order is not decided.
   write their own status.
 - The first list of states (`dispatched`, `in-progress`, `completed`, `stale`)
   is replaced by gap 1 below.
+
+**Added by the owner (2026-11-28, decision 21).** One reader, two outputs:
+
+- **(a) Watch view.** `make runs --watch` (or `make dashboard`) redraws the
+  table every N seconds in a terminal. This is the requirement above.
+- **(b) Push alert.** A macOS `launchd` job runs the same reader every few
+  minutes. It posts a desktop notification only when:
+  - a run's state changes to `waiting`, `finished` or `stopped`, or
+  - a `running` or `waiting` run passes the age limit (gap 2).
+
+  When no run is active, it does nothing. It keeps a small machine-local
+  "last seen" file under `/.workspace/runs/` to detect a change.
+- Neither output uses Claude or spends tokens. A script reads `status.json`.
+  A Claude `/loop` or a scheduled agent is ruled out for both.
 
 **Overlap with this plan (check before designing).** This plan already has the
 inputs:
@@ -437,9 +452,9 @@ a second status format.
 - **Still missing:** per-run token counts, an age threshold that flags a stuck
   `busy` session, and a task description beyond the session name.
 
-**Proposed shape (not decided).** `make dashboard` (or `make runs --watch`)
-runs a reader every N seconds. It is the same reader as `make runs`, so the two
-can never disagree.
+**Shape — decided (decision 21).** Both outputs run `004`'s reader, the one
+behind `make runs`, so the views can never disagree. Not decided: the verb
+name, `make runs --watch` or `make dashboard`.
 
 **Related:**
 
@@ -449,8 +464,9 @@ can never disagree.
   cost for rollups. Reuse its counting method.
 
 **Done when.** The user has recorded decisions on the open parts: the reader
-and verb, the age thresholds and where they live, the token-count method, and
-the leader's status file. They are written into **Decisions**. The build work
+and verb, the age thresholds and where they live, the token-count method, the
+leader's status file, and for the push alert: how the `launchd` job is
+installed and removed, its interval, and the notification tool. They are written into **Decisions**. The build work
 is filed as its own tasks or folded into `001`-`004`, building only what `009`
 shows Claude Code does not already give.
 
@@ -855,8 +871,8 @@ Leader verbs, for example `make runs`, `make run-status RUN=<id>` and
   run is `running`, so two turns never run on one session at once (open
   question 12).
 
-`011`'s proposed dashboard is this reader on an interval. Build the reader so
-`011` can reuse it as is.
+`011` runs this reader on an interval, as a watch view and as a `launchd`
+push alert (decision 21). Build the reader so `011` can reuse it as is.
 
 **Done when:**
 
@@ -1162,6 +1178,26 @@ Settled by the user on 2026-10-22 unless marked. One line each.
       stay in `repos.yml`.
     - runs-2: the launch keeps taking `--title` from the leader. Child repos use
       different task systems, so the launch does not look the title up.
+21. **`011` is built right after `004`, as one reader with two outputs**
+    (owner, 2026-11-28). Answers `011`'s open build-order place.
+    - **Placement:** `011` follows `004` in the build order. It uses `004`'s
+      reader (`make runs`), so the two views can never disagree.
+    - **(a) Watch view:** `make runs --watch` (or `make dashboard`) redraws
+      the table every N seconds in a terminal. This is `011` as first written.
+    - **(b) Push alert:** a macOS `launchd` job runs the same reader every few
+      minutes. It posts a desktop notification only when a run's state
+      changes to `waiting`, `finished` or `stopped`, or a `running` or
+      `waiting` run passes the age limit. With no active run it does nothing.
+      It keeps a small machine-local "last seen" file under
+      `/.workspace/runs/`.
+    - **Why:** the user should not have to watch a terminal to learn that a
+      child needs an answer or has finished. A push alert covers that case.
+      A shared reader keeps one status format and one meaning of each state.
+    - **No tokens:** both outputs are scripts that read `status.json`. A
+      Claude `/loop` or scheduled agent is ruled out: "the dashboard is not
+      intelligent" (`011`).
+    - **Still open** (`011` done-when): how the `launchd` job is installed
+      and removed, its interval, and the notification tool.
 
 ## Open questions
 
