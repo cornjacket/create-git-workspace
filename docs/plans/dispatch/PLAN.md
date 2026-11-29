@@ -711,6 +711,11 @@ Each file above the worktree held a marker phrase; the child's own
 | 7. marker-phrase test at launch | pass: the child reported only its own marker, not the wrapper's, a parent `CLAUDE.md`'s or a parent `.claude/CLAUDE.md`'s. The resume half is `004`'s |
 | 8. the leader's command returns before turn 1 ends | pass offline (stub held open by a gate file, section `8u`) |
 
+**Repeated after decision 20** (2.1.332, 2026-11-28, same set-up): every
+row above passes again. Row 1 now checks the local list, and the wrapper's
+`git status` is clean after the launch. The run's transcript was deleted
+afterwards.
+
 `004` runs every later turn through the same turn script, with
 `claude -p -r <session_id>` and the same `settings.json`.
 
