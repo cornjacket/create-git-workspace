@@ -930,6 +930,9 @@ Settled by the user on 2026-10-22 unless marked. One line each.
    proposal, and often never happens.
 2. **The worktree is registered in `repos.yml`.** Rules out `claude -w`, which
    creates a worktree the workspace cannot see.
+   *Amended by decision 20 on 2026-11-28: a work-start worktree is listed
+   machine-locally, not in `repos.yml`. The purpose stands: the workspace can
+   always see the worktree.*
 3. **The leader never commits or merges in a child repo.** The child commits on
    its branch; the user merges.
 4. **The status channel is injected at launch, not installed in the child.** A
@@ -1032,7 +1035,8 @@ Settled by the user on 2026-10-22 unless marked. One line each.
     - worktree-1: the branch is `work/<task>`. The entry name and path are
       `<repo>-<branch>`, `/` made `-`, beside the parent.
     - worktree-2: the entry stays `enabled: false`, so the daily run skips it
-      until the merge. Accepted as built.
+      until the merge. Accepted as built. *Replaced by decision 20: the entry
+      leaves `repos.yml`.*
     - worktree-3: removal does not check for a merge. `remove-worktree` keeps
       the branch, so removal loses nothing. Replaces `005`'s "refuse an
       unmerged branch".
@@ -1043,6 +1047,25 @@ Settled by the user on 2026-10-22 unless marked. One line each.
       folder, and still never `~/.claude/CLAUDE.md`.
     - lister-2: naming always-kept files in `config.yml` stays with `dogfood`
       `32` open question 3. Not built.
+20. **Work-start worktrees are listed machine-locally, not in `repos.yml`**
+    (owner, 2026-11-28). Amends decision 2. Decision 2's purpose stays: the
+    workspace can always see the worktree, unlike `claude -w`. Only the place
+    of the record changes: a machine-local list under the ignored
+    `/.workspace/runs/`.
+    - **Why:** a run's worktree, branch, PID and run folder exist only on the
+      machine that started it. A committed entry cost two wrapper commits per
+      run (add and remove). It also gave a `bootstrap.sh` `ERROR` on every other
+      machine, because the branch is not there.
+    - **Effect:** a launch and a removal change no tracked wrapper file. Readers
+      that must see open work (`make status`, `guard.sh`) read the local list.
+      Readers of the committed membership (`bootstrap.sh`, the rollup, the
+      routine gate, `sources`, the README roster) never see it.
+    - Replaces decision 19 worktree-2 (`enabled: false`): an entry that is not
+      in `repos.yml` needs no flag to keep it out of the daily run.
+    - `dogfood` `12`'s long-lived bare-clone entries are not affected. They
+      stay in `repos.yml`.
+    - runs-2: the launch keeps taking `--title` from the leader. Child repos use
+      different task systems, so the launch does not look the title up.
 
 ## Open questions
 
