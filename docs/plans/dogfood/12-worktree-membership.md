@@ -3,6 +3,12 @@
 Status: **near-term step done (2026-08-04); full design still deferred** — see
 DECIDED below, then "What happened".
 
+**The work-start worktree verb is separate** (decision 18 in
+[`dispatch`](../dispatch/PLAN.md), 2026-11-28): `dispatch` builds its own verb
+for a short-lived worktree on a normal clone. This task's verb stays scoped to
+the long-lived bare-clone layout and waits until a repo such as
+`create-ai-builder` needs it.
+
 A repo checked out as **bare + linked worktrees** has no verb that registers it.
 `repos.yml` can *describe* one and `bootstrap.sh` can *replay* one, but nothing
 writes those entries, so the only way in is hand-editing the lockfile that every

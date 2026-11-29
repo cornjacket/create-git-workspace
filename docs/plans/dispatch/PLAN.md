@@ -94,7 +94,7 @@ for no gain. State is a field a plan owns, not a filesystem location.
 
 | Task | What dispatch needs from it |
 |---|---|
-| [`dogfood` `12`](../dogfood/12-worktree-membership.md) | A worktree lifecycle verb. No verb registers a worktree today, and `add-repo.py` refuses them. Work start creates and later removes one |
+| [`dogfood` `12`](../dogfood/12-worktree-membership.md) | Its findings on worktree entries (remote run, routine flag, double counting), which the work-start verb must avoid. The verb itself is not `12`'s: decision 18 gives work start its own, simpler verb, and `12`'s bare-clone verb waits |
 | [`dogfood` `25`](../dogfood/25-worktree-divergence-is-invisible-debt.md), phase 1 | Divergence measurement. Every work-start worktree creates drift-from-`main` debt, and `status` cannot see it today |
 | [`dogfood` `32`](../dogfood/32-child-sessions-skip-parent-instructions.md) | The lister of parent instruction files that `002` passes as `claudeMdExcludes`, and the same exclusion for tabs the user opens in a child. Without it every child session loads the wrapper's rules |
 
@@ -108,13 +108,15 @@ work-start worktree is that field made real.
 
 **In:**
 
-- Creating a registered worktree for a task, through `12`'s verb.
+- Creating a registered worktree for a task, through the work-start worktree
+  verb (decision 18).
 - Starting `claude -p` in the background, rooted in that worktree, and
   resuming it with `claude -p -r <id>` to answer its questions (decision 13).
 - A run directory on the workspace side for status, questions, replies, and logs.
 - A `Stop` hook, injected at launch, that writes the session's status.
 - Leader verbs: start work, list runs, show status, reply.
-- Removing the worktree after the user merges, through `12`'s verb.
+- Removing the worktree after the user merges, through the same verb
+  (decision 18).
 - Tests, and graduating the decisions into `DESIGN.md`.
 
 **Out:**
@@ -143,11 +145,11 @@ canonical status lives in their own files, not here.
 | 009 | question: do Claude Code's built-in background sessions already do part of work start? | done — decision 14 |
 | 010 | need: a cap on how many child sessions the leader runs at once — place in build order not yet decided; decision 14 does not settle it | todo |
 | 011 | need: a periodic, read-only status dashboard for the leader and its children — `009` dependency met; reuses `004`'s reader; place in build order not yet decided | todo |
-| `dogfood` [`12`](../dogfood/12-worktree-membership.md) | the worktree lifecycle verb — see `12`'s "Full (deferred)" block | see `12` |
+| `dogfood` [`12`](../dogfood/12-worktree-membership.md) | the long-lived bare-clone worktree verb — not built now (decision 18); work start has its own verb, `002` step 1 | see `12` |
 | `dogfood` [`25`](../dogfood/25-worktree-divergence-is-invisible-debt.md) | divergence measurement, phase 1 only | see `25` |
 | `dogfood` [`32`](../dogfood/32-child-sessions-skip-parent-instructions.md) | child sessions skip the instruction files above them: the lister, and the untracked settings for user-opened tabs | see `32` |
 | 001 | the run directory and its `status.json` schema — schema in `template/workspace/scripts/_runs_lib.py` | done |
-| 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — **next**; step 3 (lister and `settings.json`) built 2026-11-28; step 1 gated by open question 1 | todo |
+| 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — **next**; step 3 (lister and `settings.json`) built 2026-11-28; step 1's verb shape settled by decision 18 | todo |
 | 003 | the `Stop` hook that writes `status.json` — gated by the hook-merge check; implements decision 17 | todo |
 | 004 | status, questions, and replies: `status.json` as the record, `claude agents` as the live view | todo |
 | 005 | end of run: branch for review, worktree removal after merge | todo |
@@ -552,8 +554,8 @@ lives) belongs to `005`.
 
 Given a target repo and a task ID, the leader:
 
-1. Creates a worktree on a new branch through `12`'s verb, so `repos.yml`
-   registers it (decisions 2 and 8).
+1. Creates a worktree on a new branch through the work-start worktree verb,
+   so `repos.yml` registers it (decisions 2, 8 and 18).
 2. Creates the run directory (`001`) and writes `turns/1.prompt.md`.
 3. Runs `32`'s lister and writes `settings.json`: the `Stop` hook (`003`) and
    `claudeMdExcludes` (decisions 10 and 12). The lister lists every
@@ -614,8 +616,9 @@ also loads every instruction file above the worktree** unless the launch
 excludes them. Claude Code walks up to `/` and does not stop at a git root
 (found 2026-11-17; see the CLI facts).
 
-**Gated by** open question 1 (`12`'s verb shape) for step 1. Steps 2-5 can be
-built and tested against a hand-made worktree first.
+**Gated by** nothing for step 1 since decision 18 (2026-11-28): work start
+has its own short-lived worktree verb, not `12`'s. Steps 2-5 can be built and
+tested against a hand-made worktree first.
 
 **Done when:**
 
@@ -705,7 +708,8 @@ Item 3 uses decision 17's state. Open question 5 no longer gates it.
 
 The child commits on its branch. The run is done when the branch is ready for
 review. The user reviews and merges. After the merge, the leader removes the
-worktree and its `repos.yml` entry through `12`'s verb.
+worktree and its `repos.yml` entry through the work-start worktree verb
+(decision 18), not `12`'s.
 
 `25`'s divergence measurement reports a work-start worktree that drifts too far
 from `main` while the run is open.
@@ -877,6 +881,8 @@ Settled by the user on 2026-10-22 unless marked. One line each.
    plan of waiting for `dogfood` to be un-parked. This settles the *ownership*
    half of open question 1: the worktree-registration verb is part of `12`, built
    here. It does not settle the *scope* half — see question 1 as narrowed.
+   *Refined by decision 18 on 2026-11-28: work start does not use `12`'s
+   verb; it gets its own.*
 10. **A child session loads only its own instructions and the user's global
     `~/.claude/CLAUDE.md`** (user, 2026-11-17). Every launch and every resume
     passes `claudeMdExcludes` through `--settings`, listing the parent
@@ -935,20 +941,29 @@ Settled by the user on 2026-10-22 unless marked. One line each.
 
     `003` implements this rule. Effect: a run reaches `finished` only when
     the child reports `done`.
+18. **Work start gets its own, simpler worktree verb** (owner, 2026-11-28;
+    option (b) of open question 1). The verb makes a **short-lived worktree on
+    a normal clone**: one branch per run, removed at the end of the run.
+    `dogfood` `12`'s verb stays scoped to the long-lived **bare-clone** layout
+    and is not built now. It waits until a repo such as `create-ai-builder`
+    needs it. **Why:** `dispatch` needs only the simple case now, and `12`'s
+    bare-clone design is still deferred. Refines decision 9: this effort still
+    owns `12`, but work start does not wait on it. Closes open question 1.
 
 ## Open questions
 
 Move each to **Decisions** once resolved, with the reasoning, rather than
 deleting it. Numbers in brackets are the leader proposal's original numbers.
 
-1. **[4] Does `12`'s verb cover a short-lived worktree on a normal clone?**
-   Narrowed by decision 9, which settled that the verb is part of `12` and is
-   built here. What remains is scope, not ownership: `12` designs long-lived
+1. ~~[4] Does `12`'s verb cover a short-lived worktree on a normal clone?~~
+   **Answered by decision 18:** option (b), a second, simpler verb for work
+   start. Original question, narrowed by decision 9, which settled that the
+   verb is part of `12` and is built here. What remains is scope, not ownership: `12` designs long-lived
    workstreams on a **bare** clone with one worktree per branch, while a
    work-start worktree is **short-lived on a normal clone**. Either `12`'s verb
    takes both layouts, or it takes the bare-container case and work start gets a
-   second, simpler verb. Gates `12`'s shape, and therefore `002` and `005`.
-   Settle it before writing code.
+   second, simpler verb. It gated `12`'s shape, and therefore `002` and
+   `005`.
 2. **[5] What is the default permission profile for a child session?** Not
    bypass. It has to edit, run tests, and commit with no one at the prompt.
    Shared with `proposals`. **Partly settled by decision 7:** the mode is auto,

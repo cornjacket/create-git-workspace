@@ -149,7 +149,7 @@ In order. Acceptance is one line each until these are extracted into files.
 | 05 | create the `/schedule` routine, add every repo to `sources` | **done** for the current roster |
 | 06 | run a full day: routine writes, `make pull` lands it | **done** — passed first try |
 | 11 | `summary.md` holds the latest run only, not a growing journal | **done** |
-| 12 | how a git-worktree layout is tracked — [`12`](12-worktree-membership.md) | near-term step **done** (`main` registered); full build **driven by [`dispatch`](../dispatch/PLAN.md) from 2026-11-12**, no longer deferred |
+| 12 | how a git-worktree layout is tracked — [`12`](12-worktree-membership.md) | near-term step **done** (`main` registered); full build owned by [`dispatch`](../dispatch/PLAN.md) from 2026-11-12, but **not built now**: work start has its own verb (`dispatch` decision 18, 2026-11-28) |
 | 13 | mount the task-system under `.workspace/` — [`13`](13-task-system-under-workspace.md) | **done**, dogfooded into `dev-workspace` |
 | 14 | move `create-git-workspace` into `dev-workspace` — [`14`](14-migrate-create-git-workspace.md) | **done** — acceptance verified from the new location |
 | 07 | strip `project-status` from each migrated repo — [`07`](07-strip-project-status.md) | **done** — every repo clean, incl. the two worktree branches |
