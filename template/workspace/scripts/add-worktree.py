@@ -133,8 +133,15 @@ def main():
     print()
     print("Next:")
     print(f"  * Work in {path}/ on branch {branch}.")
-    print(f"  * At the end of the run:  make remove-worktree ARGS=\"{name}\"")
-    print("    It removes the worktree and its entry, and keeps the branch.")
+    if args.run:
+        # A work-start run: run-end removes the worktree and also marks the
+        # run ended (dispatch 005). remove-worktree alone leaves it open.
+        print(f"  * At the end of the run:  make run-end RUN={args.run}")
+        print("    It removes the worktree and its entry, keeps the branch, "
+              "and marks the run ended.")
+    else:
+        print(f"  * At the end of the run:  make remove-worktree ARGS=\"{name}\"")
+        print("    It removes the worktree and its entry, and keeps the branch.")
     return 0
 
 

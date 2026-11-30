@@ -566,6 +566,28 @@ def turn_exited(rdir, turn, exit_code, json_ok, text=None):
     return status
 
 
+# The variables `make` exports to a recipe that a turn must not inherit
+# (decision 30; open question 13). GNU make exports MAKEFLAGS, MAKELEVEL,
+# MFLAGS and MAKEOVERRIDES to every recipe, and each command-line variable
+# too. The Makefile's targets read ARGS, RUN and FILE from the command line.
+# Left in place, every `make` the child runs gets the leader's values: its
+# `make runs` became `runs.py list <the leader's start-work ARGS>`.
+MAKE_ENV_VARS = ("MAKEFLAGS", "MAKELEVEL", "MFLAGS", "MAKEOVERRIDES",
+                 "ARGS", "RUN", "FILE")
+
+
+def turn_env(environ=None):
+    """The environment for a turn: the caller's, without MAKE_ENV_VARS.
+
+    Nothing else is removed. The turn script passes this environment on to
+    `claude` unchanged, so it covers both."""
+    import os
+    env = dict(os.environ if environ is None else environ)
+    for name in MAKE_ENV_VARS:
+        env.pop(name, None)
+    return env
+
+
 def spawn_turn(rid, rdir, turn, resume=False):
     """Start `run-turn.py` for `turn` of run `rid`, detached; return its PID.
 
@@ -573,7 +595,9 @@ def spawn_turn(rid, rdir, turn, resume=False):
     turn this way. `start_new_session` puts the turn script in a new session
     and process group, like `setsid`: the end of the caller's shell, its
     SIGHUP, or a kill of the caller's process group does not reach it. Its
-    own output goes to the turn's stderr file, ahead of claude's."""
+    own output goes to the turn's stderr file, ahead of claude's. Its
+    environment is `turn_env()`: a turn started through `make` does not see
+    the leader's `make` variables."""
     import subprocess
     import sys
     argv = [sys.executable, str(Path(__file__).resolve().parent / "run-turn.py"),
@@ -584,7 +608,7 @@ def spawn_turn(rid, rdir, turn, resume=False):
     err = open(Path(rdir) / stderr_file(turn), "a")
     try:
         proc = subprocess.Popen(argv, cwd=str(rdir), stdin=subprocess.DEVNULL,
-                                stdout=err, stderr=err,
+                                stdout=err, stderr=err, env=turn_env(),
                                 start_new_session=True, close_fds=True)
     finally:
         err.close()

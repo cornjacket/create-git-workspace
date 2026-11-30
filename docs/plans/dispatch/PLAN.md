@@ -54,31 +54,27 @@ fast-forward only (decision 25; `013`).
 _Rewritten wholesale by `/wrap` at the end of each session — state, not a log.
 Never append a new dated entry; overwrite._
 
-- **current task** — `011` part 1, the watch view, built 2026-11-30
-  (suite `8z`); not closed. `make runs ARGS=--watch` redraws
-  `read_runs()` with mode, age flags (`over <N>m`, `MISMATCH`, `new`,
-  dimmed old) and token counts from the transcript (`_runs_tokens.py`).
-  Config keys `run_watch_interval_seconds` (10), `run_age_limit_minutes`
-  (60), `run_recent_minutes` (120). The push alert is written up as four
-  proposals in `011`, not built. In `013`: the `--branch` alias is
-  removed, and merge-6 is confirmed by the owner.
-- **earlier** — `013` built 2026-11-30 (suite `8y`), not closed; decisions
-  25-27. `005` (`8x`) and `004` (`8w`) built 2026-11-30. `003` rebuilt
-  2026-11-29 under decision 22 (`8v`). `002` steps 1-5 (`8s`-`8u`),
-  decision 20's machine-local worktree list, and `001` (`8r`), all
-  2026-11-28.
-- **next concrete step** — the owner decides the four push-alert
-  proposals in `011`, and whether this build's verb, defaults and token
-  method go into **Decisions**. Then build the alert. Open question 13
-  (the leaked `make` environment) needs a call before more children run
-  `make`. The workspace leader's rules must drop `--branch`: it is now
-  refused (the leader's change, not this repo's; `013` done-when 8).
-  `011` gap 5 (the leader's status file) is still open. `25` phase 1 has
-  no measure yet. Reading `keep` from `config.yml` waits on `dogfood` `32`
-  open question 3.
+- **current task** — `013`, the clean turn environment, built 2026-11-30
+  (suite `8z2`); not closed. `spawn_turn` starts each turn without
+  `MAKEFLAGS`, `MAKELEVEL`, `MFLAGS`, `MAKEOVERRIDES`, `ARGS`, `RUN` and
+  `FILE` (decision 30; answers open question 13). The suite unsets the
+  same seven at its start. `start-work` now names `make run-end RUN=<id>`
+  as the closing step. Decisions 28 (the watch view's verb, defaults and
+  token method) and 29 (the four push-alert choices) are recorded.
+- **earlier** — `011` part 1, the watch view, built 2026-11-30 (suite
+  `8z`), not closed. `013` built 2026-11-30 (suite `8y`), not closed;
+  decisions 25-27. `005` (`8x`) and `004` (`8w`) built 2026-11-30. `003`
+  rebuilt 2026-11-29 under decision 22 (`8v`). `002` steps 1-5
+  (`8s`-`8u`), decision 20's machine-local worktree list, and `001`
+  (`8r`), all 2026-11-28.
+- **next concrete step** — build the push alert under decision 29. The
+  workspace leader's rules must drop `--branch`: it is now refused (the
+  leader's change, not this repo's; `013` done-when 8). `011` gap 5 (the
+  leader's status file) is still open. `25` phase 1 has no measure yet.
+  Reading `keep` from `config.yml` waits on `dogfood` `32` open question 3.
 - **files mid-edit** — none.
 - **uncommitted / unpushed** — none uncommitted; not pushed.
-- **open questions** — see **Open questions**; 13 is new.
+- **open questions** — see **Open questions**; 13 is answered (decision 30).
 
 ## Why
 
@@ -157,7 +153,8 @@ In build order.
 
 `009` is done (decision 14), and `001`-`004` were revised to match it on
 2026-11-28. `001` is done (2026-11-28). `002`, `003`, `004` and `005` are
-built; `011`'s watch view is built (decision 21), its push alert is proposed. The three pulled-in
+built; `011`'s watch view is built (decisions 21, 28), its push alert is
+decided (decision 29), not built. The three pulled-in
 tasks gate `002` (`12`, `32`) and `005` (`12`, `25`). Their
 canonical status lives in their own files, not here.
 
@@ -172,9 +169,9 @@ canonical status lives in their own files, not here.
 | 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — steps 1-5 built 2026-11-28 (suite `8s`-`8u`, live section `11`); worktrees moved to the machine-local list the same day (decision 20); done-when 7's resume half passed 2026-11-30 through `004`'s reply verb | built, not closed |
 | 003 | the end-of-turn state, set by the turn script — decision 22 dropped the `Stop` hook built 2026-11-28; rebuilt in `run-turn.py` 2026-11-29 (suite `8v`, live section `11`); implements decision 17 | built, not closed |
 | 004 | status, questions, and replies: `status.json` as the record, `claude agents` as the live view — built 2026-11-30 (suite `8w`, live section `11`); settles open question 12 (decision 23) | built, not closed |
-| 011 | need: a periodic, read-only status dashboard for the leader and its children — on `004`'s reader (decision 21): a watch view and a push alert. Watch view built 2026-11-30 (suite `8z`): `make runs ARGS=--watch`, age flags, token counts; push alert proposed, not built | watch view built, not closed |
+| 011 | need: a periodic, read-only status dashboard for the leader and its children — on `004`'s reader (decision 21): a watch view and a push alert. Watch view built 2026-11-30 (suite `8z`): `make runs ARGS=--watch`, age flags, token counts (decision 28); push alert decided (decision 29), not built | watch view built, not closed |
 | 005 | end of run: branch for review, worktree removal after merge — built 2026-11-30 under decision 24 (suite `8x`, live section `11`): `make run-end`, `make run-stop`, `make runs-clean`, ended runs hidden from `make runs`; `25`'s divergence measure left as a note. Merging moved to `013` (decision 25) | built, not closed |
-| 013 | on-main mode, and the merge on request — built 2026-11-30 under decisions 25 and 26 (suite `8y`, live section `11`); default swapped the same day under decision 27: branch mode by default, `start-work --main` opts in to on-main; `make run-merge`, fast-forward only; schema 4. `--branch` alias removed and merge-6 confirmed 2026-11-30 | built, not closed |
+| 013 | on-main mode, and the merge on request — built 2026-11-30 under decisions 25 and 26 (suite `8y`, live section `11`); default swapped the same day under decision 27: branch mode by default, `start-work --main` opts in to on-main; `make run-merge`, fast-forward only; schema 4. `--branch` alias removed and merge-6 confirmed 2026-11-30. A turn starts without the leader's `make` variables (decision 30, suite `8z2`), and `start-work` names `make run-end` as the closing step, 2026-11-30 | built, not closed |
 | 006 | the leader skill gains work start | todo |
 | 007 | acceptance tests | todo |
 | 012 | need: a lean `CLAUDE.md` in every workspace once `dispatch` and the `proposals` leader skill ship — the interim leader rules leave it | todo |
@@ -476,8 +473,8 @@ a second status format.
 **Shape — decided (decision 21).** Both outputs run `004`'s reader, the one
 behind `make runs`, so the views can never disagree. Not decided: the verb
 name, `make runs --watch` or `make dashboard`. *Part 1 built
-`make runs ARGS=--watch`, with its reasons below; the owner can still
-record a different choice.*
+`make runs ARGS=--watch`, with its reasons below. Decision 28 (owner,
+2026-11-30) records it.*
 
 **Related:**
 
@@ -498,8 +495,8 @@ watch view by the owner's brief of 2026-11-30, which asked to build it
 (part 1 below). The push alert stays proposal-only.*
 
 **Built 2026-11-30, part 1: the watch view** (suite section `8z`). Built
-under the owner's brief; the choices below are this build's, within that
-brief, and the owner can change any of them.
+under the owner's brief. The owner recorded the verb, the defaults and the
+token method as decision 28 (2026-11-30).
 
 - **Verb: `make runs ARGS=--watch`** (`runs.py list --watch`), not a
   `make dashboard` alias. Why:
@@ -586,8 +583,9 @@ brief, and the owner can change any of them.
 | Ctrl-C | pass: SIGINT to the process group after two or more frames gives exit 0, `watch stopped`, no traceback |
 | no `status.json` rewritten, wrapper clean | pass |
 
-**Push alert: proposals for the owner, not built.** Each item below is a
-**proposal**. None is a decision until the owner records it.
+**Push alert: proposals, accepted as decision 29, not built.** The owner
+accepted all four on 2026-11-30 (dashboard-16). Building the alert is the
+next step; it is not built.
 
 1. **Install and remove — proposal:** two `make` verbs,
    `make runs-alert-install` and `make runs-alert-remove`.
@@ -632,10 +630,10 @@ brief, and the owner can change any of them.
      records, and the reader's PID check still finds a mismatch. That
      keeps `claude agents` off a 3-minute timer.
 
-**Done when, as of 2026-11-30.** The watch view is built. Still open for
-the owner: the four push-alert proposals above, the leader's status file
-(gap 5), and recording the reader, verb, thresholds and token method in
-**Decisions** if the owner accepts this build's choices.
+**Done when, as of 2026-11-30.** The watch view is built, and its
+choices are decision 28. The push alert's four choices are decision 29;
+the alert is not built. Still open: building the alert, and the leader's
+status file (gap 5).
 
 _`001`-`004` were revised on 2026-11-28 to match decision 14 and the `009`
 results. They replace the interim leader procedure
@@ -1300,6 +1298,35 @@ The live run deleted both runs' transcripts and the `~/.claude/projects/`
 folders of its temp path; the list of project folders was the same before
 and after.
 
+**A clean turn environment, built 2026-11-30** (decision 30; open question
+13; suite section `8z2`). A turn started through `make` no longer passes
+the leader's `make` variables to the child.
+
+- `_runs_lib.turn_env()` copies the caller's environment and removes
+  `MAKEFLAGS`, `MAKELEVEL`, `MFLAGS`, `MAKEOVERRIDES`, `ARGS`, `RUN` and
+  `FILE`. `spawn_turn` starts the turn script with it, so the launch and
+  every reply get it. The turn script passes it on to `claude` unchanged.
+- **The leak, checked** (GNU make 3.81): `make t ARGS=… RUN=… FILE=…`
+  gives the recipe all seven. `SCRIPTS`, the Makefile's only other
+  variable, is not exported.
+- **The suite** unsets the same seven at its start. Before, run under a
+  `make` caller, it failed 43 checks: its own `make runs` read the
+  caller's `ARGS` and `RUN`.
+- **The closing hint:** `start-work` passes on `add-worktree`'s "Next:"
+  lines. With `--run`, they now say `make run-end RUN=<id>`, which also
+  marks the run ended. `add-worktree` alone still names
+  `remove-worktree`. The hint for a failed run-directory write still names
+  `remove-worktree`: no run record exists then, so `run-end` cannot work.
+
+| Brief item | Result |
+|---|---|
+| `make start-work` and `make run-reply`, the stub `claude` logging its environment: none of the seven reach it | pass (`8z2`); fails on the old `_runs_lib.py` (3 checks) |
+| a variable set outside `make` still reaches `claude` | pass |
+| `turn_env` removes only the seven | pass |
+| full suite, inherited environment (clean) | pass, 866 |
+| full suite, with the seven set as a `make` caller sets them | pass, 866 (43 failed before the suite fix) |
+| `start-work` names `make run-end RUN=<id>`, not `remove-worktree` | pass (`8u`) |
+
 ### 006 — the leader skill gains work start
 
 The `proposals` effort ships the leader skill. Work start either joins it or
@@ -1596,7 +1623,8 @@ Settled by the user on 2026-10-22 unless marked. One line each.
       Claude `/loop` or scheduled agent is ruled out: "the dashboard is not
       intelligent" (`011`).
     - **Still open** (`011` done-when): how the `launchd` job is installed
-      and removed, its interval, and the notification tool.
+      and removed, its interval, and the notification tool. *Answered by
+      decision 29; the verb by decision 28 (2026-11-30).*
 22. **The turn script is the only writer of a turn's end state; no `Stop`
     hook** (owner, 2026-11-29; answers open question 10). Amends decision 4,
     which named a `Stop` hook as the status channel. After a clean exit,
@@ -1685,6 +1713,64 @@ Settled by the user on 2026-10-22 unless marked. One line each.
       fast-forward.
     *Amended 2026-11-30 (owner, `013` follow-up): the `--branch` alias is
     removed; `--branch` is now an unknown flag.*
+28. **The watch view: one verb, config defaults, and token counts from the
+    transcript** (owner, 2026-11-30; dashboard-17). Records the choices of
+    `011` part 1, as built. Answers the verb that decision 21 left open, and
+    the thresholds and token method of `011`'s done-when.
+    - **Verb: `make runs ARGS=--watch`**, with no `make dashboard` alias.
+      **Why:** one verb on one reader. The watch view is `make runs`
+      redrawn, so `--all` and `--no-live` work the same in both, and no
+      second target must stay in step with the first.
+    - **Defaults,** in `.workspace/config.yml` (defaults in
+      `_runs_lib.WATCH_CONFIG`; the template carries them as comments):
+      `run_watch_interval_seconds` 10, `run_age_limit_minutes` 60,
+      `run_recent_minutes` 120. **Why:** 10 s is the interval of the
+      `claude-children` loop the owner already uses. Config values, not
+      constants, because gap 2 asked for thresholds the owner can change.
+    - **Token counts are read from the session transcript**
+      (`_runs_tokens.py`), and each `message.id` is counted once. **Why:**
+      Claude Code writes one record per content block, and each repeats the
+      same `usage`; a plain sum counts a response two or three times. The
+      transcript also holds a killed turn, which `turns/<n>.json` misses.
+    - **Risk, accepted:** the transcript is an internal file, not a
+      documented interface. A format change shows as wrong counts, not a
+      crash. The fallback is `cadence` `30`'s documented method, the
+      `usage` in `--output-format json`.
+29. **The push alert: four proposals of `011` accepted** (owner,
+    2026-11-30; dashboard-16). Answers the rest of `011`'s done-when for the
+    push alert. Recorded only; not built.
+    - **Install and remove:** `make runs-alert-install` and
+      `make runs-alert-remove`, with one `launchd` plist per workspace
+      (label `com.git-workspace.<name>.runs-alert`). A second install or
+      remove does nothing and exits 0.
+    - **Interval:** 180 seconds.
+    - **Notification tool:** `osascript` (`display notification`), as
+      `pull.sh` uses. Each alert also goes to a log.
+    - **"Last seen" file:** `.workspace/runs/.alert-seen.json`, keyed on
+      each run's state and turn. The first check, with no file, records the
+      states and alerts for nothing.
+    - **Why:** the reasons are `011`'s proposals 1-4: a verb because the
+      label and paths must match the workspace and removal must be as easy
+      as install; `osascript` because it needs no install; the turn in the
+      key because a second `waiting` after a reply must alert again; no
+      first-check alerts so an install does not replay old results.
+30. **A turn starts without the leader's `make` variables** (owner,
+    2026-11-30; runs-24; answers open question 13). `_runs_lib.spawn_turn`
+    starts the turn script with `turn_env()`: the caller's environment
+    without `MAKEFLAGS`, `MAKELEVEL`, `MFLAGS`, `MAKEOVERRIDES`, `ARGS`,
+    `RUN` and `FILE`. The turn script passes that environment on to
+    `claude`, so the child's session never sees them.
+    - **Why:** `make` exports its own variables and each command-line
+      variable to a recipe. A child started by `make start-work ARGS=…`
+      inherited them, and every `make` it ran got the leader's `ARGS`.
+    - **Which variables:** the four `make` sets, and the three the
+      Makefile's targets read from the command line (`ARGS`, `RUN`,
+      `FILE`; checked on GNU make 3.81, the macOS `make`). `SCRIPTS` is a
+      Makefile variable and is not exported. Nothing else is removed: a
+      variable the leader sets outside `make` still reaches the child.
+    - **Not covered:** a command-line variable that no target reads (for
+      example `make start-work FOO=1`) still reaches the child. No verb
+      documents one.
 
 ## Open questions
 
@@ -1812,7 +1898,10 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
     leader may need to serialize resumes per run. What Claude Code does if
     two do run stays untested; the refusal makes it unreachable through the
     verbs.
-13. **Should a turn start with a clean `make` environment?** Found
+13. ~~Should a turn start with a clean `make` environment?~~ **Answered by
+    decision 30** (owner, 2026-11-30; runs-24): yes. `spawn_turn` removes
+    the four `make` variables and `ARGS`, `RUN` and `FILE`. Built in `013`
+    (suite section `8z2`). Original question: Found
     2026-11-30 by the `011` part 1 child. The leader started it with
     `make start-work ARGS="…"`. `make` exports `MAKEFLAGS` (holding
     `ARGS=…`), `MAKELEVEL` and `ARGS` to its children, and the turn

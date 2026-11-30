@@ -26,6 +26,11 @@ TEST_AUTHOR="test@example.invalid"
 # trigger that does not exist. The verifier is exercised deliberately, against
 # saved payloads, in `test_routine_sync`.
 export WORKSPACE_NO_VERIFY=1
+# A caller inside `make` (a child started with `make start-work ARGS=…` from
+# before decision 30, or `make test`) exports its make variables. The suite's
+# own `make runs` would then read the caller's ARGS and RUN, not its own:
+# MAKEFLAGS carries them as command-line overrides. Start from none.
+unset MAKEFLAGS MAKELEVEL MFLAGS MAKEOVERRIDES ARGS RUN FILE
 
 KEEP=0
 RUN_REMOTE=0
@@ -2894,6 +2899,10 @@ test_start_work() {
   assert_eq "...repos.yml included" "$before" "$(file_hash "$Y")"
   assert_no_grep "...and prints no wrapper files to commit" 'Wrapper files' \
     <(printf '%s\n' "$out")
+  assert_grep "...and names run-end as the closing step" \
+    "At the end of the run:  make run-end RUN=$day-alpha-31\$" <(printf '%s\n' "$out")
+  assert_no_grep "...not remove-worktree, which leaves the run open" 'make remove-worktree' \
+    <(printf '%s\n' "$out")
 
   # done-when 1 (as amended by decision 20): the local list names the
   # worktree <repo>-work-<task>, and links it to this run.
@@ -4071,6 +4080,99 @@ PY
 }
 
 # ---------------------------------------------------------------------------
+# 8z2. A turn starts without the leader's make variables (dispatch 013;
+# decision 30, open question 13)
+#
+# `make` exports MAKEFLAGS, MAKELEVEL, MFLAGS, MAKEOVERRIDES and each
+# command-line variable (ARGS, RUN, FILE) to its recipe. A turn started by
+# `make start-work` or `make run-reply` must not pass them on to claude, or
+# every `make` the child runs gets the leader's ARGS. The stub claude writes
+# its environment to a file per turn. A variable set by the caller outside
+# make (ENV_KEEP) must still arrive: nothing else is removed.
+# ---------------------------------------------------------------------------
+write_env_stub() { # write_env_stub <dir>
+  mkdir -p "$1"
+  cat > "$1/claude" <<'PY'
+#!/usr/bin/env python3
+# Stub claude: logs its environment, then asks a question (turn 1) or ends.
+import json, os, sys
+args = sys.argv[1:]
+if args[:1] == ["agents"]:
+    print("[]"); sys.exit(0)
+resume = "-r" in args
+sid = args[args.index("-r" if resume else "--session-id") + 1]
+with open(os.path.join(os.environ["STUB_ENV_DIR"], "turn-2.json" if resume else "turn-1.json"), "w") as f:
+    json.dump(dict(os.environ), f)
+status = "done" if resume else "needs-decision"
+print(json.dumps({"type": "result", "is_error": False, "session_id": sid,
+                  "result": f"ok\n\n### Child report\n- **Status:** {status}"}))
+PY
+  chmod +x "$1/claude"
+}
+
+test_turn_env() {
+  section "8z2. A turn starts without the leader's make variables (dispatch 013, decision 30)"
+  local ws; ws=$(new_ws ws-env)
+  local bare="$SANDBOX/origin-env.git"
+  bare_origin "$bare"
+  python3 "$ws/.workspace/scripts/add-repo.py" "$bare" --name alpha >/dev/null 2>&1
+  git -C "$ws/alpha" add -A
+  git -C "$ws/alpha" -c user.email="$TEST_AUTHOR" -c user.name=Dev \
+    commit -qm "docs(claude): commit-discipline kernel"
+  git -C "$ws/alpha" push -q origin main
+  git -C "$ws" add -A
+  git -C "$ws" -c user.email="$TEST_AUTHOR" -c user.name=Dev commit -qm "workspace: add alpha"
+
+  local stub="$SANDBOX/env-stub-bin"; write_env_stub "$stub"
+  local envdir="$SANDBOX/env-log"; rm -rf "$envdir"; mkdir -p "$envdir"
+  local day; day=$(python3 -c 'import datetime; print(datetime.date.today().isoformat())')
+  local rid="$day-alpha-77" rd="$ws/.workspace/runs/$day-alpha-77"
+  local brief="$SANDBOX/brief-77.md" reply="$SANDBOX/reply-77.md"
+  printf '# Brief\n\nWork on task 77.\n' > "$brief"
+  printf 'Use one hour.\n' > "$reply"
+  local out rc
+
+  # leaked <env-json> — the make variables found in one turn's environment.
+  leaked() {
+    python3 - "$1" <<'PY'
+import json, sys
+env = json.load(open(sys.argv[1]))
+names = ("MAKEFLAGS", "MAKELEVEL", "MFLAGS", "MAKEOVERRIDES", "ARGS", "RUN", "FILE")
+print(" ".join(n for n in names if n in env) or "none")
+PY
+  }
+  env_field() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], "<unset>"))' "$1" "$2"; }
+
+  # --- turn 1 through make start-work, with RUN and FILE on the command line too ---
+  out=$(cd "$ws" && PATH="$stub:$PATH" STUB_ENV_DIR="$envdir" ENV_KEEP=kept \
+        make start-work ARGS="alpha 77 --title 'Env check' --prompt-file $brief" RUN=leak FILE=leak 2>&1); rc=$?
+  assert_eq "make start-work exits 0" "0" "$rc"
+  if wait_for 10 run_not_running "$rd"; then ok "turn 1 ends"; else bad "turn 1 ends" "$(run_field "$rd" state)"; fi
+  assert_eq "...waiting, so a reply can follow" "waiting" "$(run_field "$rd" state)"
+  assert_eq "turn 1 (make start-work): no make variable reaches claude" "none" "$(leaked "$envdir/turn-1.json")"
+  assert_eq "...and the caller's own variables still do" "kept" "$(env_field "$envdir/turn-1.json" ENV_KEEP)"
+  assert_eq "...PATH included" "$stub" "$(env_field "$envdir/turn-1.json" PATH | cut -d: -f1)"
+
+  # --- turn 2 through make run-reply, with ARGS on the command line too ---
+  out=$(cd "$ws" && PATH="$stub:$PATH" STUB_ENV_DIR="$envdir" ENV_KEEP=kept \
+        make run-reply RUN="$rid" FILE="$reply" ARGS=leak 2>&1); rc=$?
+  assert_eq "make run-reply exits 0" "0" "$rc"
+  if wait_for 10 run_not_running "$rd"; then ok "turn 2 ends"; else bad "turn 2 ends" "$(run_field "$rd" state)"; fi
+  assert_eq "turn 2 (make run-reply): no make variable reaches claude" "none" "$(leaked "$envdir/turn-2.json")"
+  assert_eq "...and the caller's own variables still do" "kept" "$(env_field "$envdir/turn-2.json" ENV_KEEP)"
+
+  # --- the unit: turn_env drops exactly the seven names ---
+  out=$(python3 - "$ws/.workspace/scripts" <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R
+src = {n: "x" for n in R.MAKE_ENV_VARS}; src.update(HOME="/h", MAKE="make", OTHER="1")
+print(sorted(R.turn_env(src)))
+PY
+)
+  assert_eq "turn_env removes only the make variables" "['HOME', 'MAKE', 'OTHER']" "$out"
+  assert_empty "the runs leave the wrapper clean" "$(git -C "$ws" status --porcelain)"
+}
+
+# ---------------------------------------------------------------------------
 # 9. Push round-trip against a LOCAL bare remote (no network)
 # ---------------------------------------------------------------------------
 test_local_remote() {
@@ -4491,6 +4593,7 @@ main() {
   test_run_end
   test_on_main_and_merge
   test_watch_view
+  test_turn_env
   test_local_remote
   test_github_remote
   test_live_start_work
