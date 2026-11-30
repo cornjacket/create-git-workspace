@@ -57,7 +57,7 @@ Two checkout kinds are declared in `repos.yml`: **standard** (a normal clone) an
 A worktree's `.git` is a **file**, not a directory — test `[ -e <path>/.git ]`,
 never `[ -d ... ]`, or every worktree silently disappears from your loop.
 
-A **work-start worktree** (`add-worktree.py`, `start-work.py --branch`) is the
+A **work-start worktree** (`add-worktree.py`, `start-work.py` in branch mode) is the
 exception: it is not in `repos.yml`. It is listed in the machine-local
 `.workspace/runs/worktrees.json`, because its branch and run exist only on the
 machine that made it. `make status` and `guard.sh` read that list too.
@@ -157,7 +157,7 @@ so its comments and ordering survive.
   goes through `delete-repo.py`. The run's record stays. For a `type: worktree`
   entry in `repos.yml`, `bootstrap.sh` replays it only if the branch exists
   locally or on the remote; if not, it prints an `ERROR` line and goes on.
-- **`start-work.py <repo> <task> --title T --prompt-file F [--branch [--base REF]]`**
+- **`start-work.py <repo> <task> --title T --prompt-file F [--base REF | --main]`**
   — start a background child session on one task (`make start-work`). It
   returns at once, and it changes no tracked wrapper file, so there is nothing
   to commit. The leader passes the task's title with `--title`; the launch
@@ -166,20 +166,23 @@ so its comments and ordering survive.
 
   | Mode | Where the child runs | Use it for |
   |---|---|---|
-  | **on-main** (the default) | the repo's main checkout, on its default branch (the `repos.yml` entry's `branch`, default `main`). No worktree, no local-list entry | most work: small, sequential, one child per repo. The push is your gate |
-  | **`--branch`** | a new `work/<task>` branch in its own worktree | parallel work in one repo, long or risky work, or work you want to review as a whole before it reaches `main` |
+  | **branch** (the default) | a new `work/<task>` branch in its own worktree. The main checkout stays on `main` | most work. `main` only receives reviewed work, merged when you are ready; an unwanted run costs a deleted branch, not a revert |
+  | **on-main** (`--main`) | the repo's main checkout, on its default branch (the `repos.yml` entry's `branch`, default `main`). No worktree, no local-list entry | tiny edits. The push is your gate |
+
+  `--branch` is accepted and does nothing: it names the default. `--main`
+  with `--branch` is refused.
 
   An on-main start **refuses**, before it makes anything:
   - a second on-main run of the same repo while one is open (not ended). At
-    most one on-main run per repo is open at a time. A `--branch` run of the
+    most one on-main run per repo is open at a time. A branch-mode run of the
     same repo may run beside it, in its own worktree;
   - a run folder of the repo with an unreadable `status.json`, which may be
     an open on-main run;
   - a dirty main checkout, or one that is not on its default branch;
-  - `--base`, which needs `--branch`.
+  - `--base`, which only goes with branch mode.
 
   In order:
-  1. `--branch` only: `add-worktree.py <repo> work/<task> --run <id>`:
+  1. Branch mode only: `add-worktree.py <repo> work/<task> --run <id>`:
      worktree `<repo>-work-<task>`, listed with the run's ID. On-main, the
      child's folder is the main checkout.
   2. The run directory `.workspace/runs/<date>-<repo>-<task>/`, with the prompt
@@ -211,7 +214,7 @@ so its comments and ordering survive.
   no `Stop` hook. It writes the state and the exit record together, after
   the process exits, so `waiting` or `finished` always means the turn is over.
 
-  While a `--branch` run is open, its branch has no upstream. `make status` shows that as
+  While a branch-mode run is open, its branch has no upstream. `make status` shows that as
   `run branch not pushed (note)`, in the parent's row and in every worktree
   row of that parent (they share branches), and does not exit non-zero for it.
   After `make run-end` (or `remove-worktree`), the kept branch is ordinary
@@ -248,11 +251,11 @@ so its comments and ordering survive.
   - With no `claude` on `PATH`, the verbs still read the records. They say
     the live view is unavailable, and check the recorded PID instead.
 - **End of a run** (`run-merge.py`, `run-end.py`, `run-stop.py`,
-  `runs-clean.py`). An on-main child commits on the default branch; a
-  `--branch` child commits on its own branch. Nothing here pushes: a push
+  `runs-clean.py`). A branch-mode child commits on its own branch; an
+  on-main child commits on the default branch. Nothing here pushes: a push
   happens only when you ask for it.
   - `make run-merge RUN=<id>` fast-forwards the main checkout to a
-    `--branch` run's branch: `git merge --ff-only work/<task>`. **The leader
+    branch-mode run's branch: `git merge --ff-only work/<task>`. **The leader
     runs it only when you ask**, the same as a push. It **refuses**, and
     changes nothing, unless the run is `finished` (not `running`, not a
     `MISMATCH`), its worktree is clean, the main checkout is clean and on its
@@ -263,7 +266,7 @@ so its comments and ordering survive.
     does not end the run; run `make run-end` next.
   - `make run-end RUN=<id>` ends a run and sets `ended_at` in `status.json`.
     For an **on-main** run it removes nothing: the main checkout stays as it
-    is. For a **`--branch`** run, after the merge, it removes the run's
+    is. For a **branch-mode** run, after the merge, it removes the run's
     worktree through `remove-worktree.py` first. It **refuses** a `running`
     run (a `MISMATCH` too) and a dirty worktree, and then marks nothing. It
     keeps the branch and does not check for a merge.
@@ -274,7 +277,7 @@ so its comments and ordering survive.
     ended (`finished`, `waiting` or `stopped`); `ended_at` says the run is
     over. A record written before `ended_at` existed (schema 1) reads as not
     ended. A record written before `mode` existed (schema 1 or 3) reads as a
-    `--branch` run.
+    branch-mode run.
   - `make run-stop RUN=<id>` clears a stuck `MISMATCH`: it writes `stopped`
     and `pid: null`; `exit_code` stays null, because it is not known. It
     **refuses** unless the reader shows a `MISMATCH` and no process of the

@@ -43,10 +43,11 @@ and work start (this effort).
          task system: owns accepted work           you review + merge
 ```
 
-Since decision 26 (2026-11-30), work start runs in the child's **main
-checkout** by default, like hand-over. The worktree box above is the
-opt-in `--branch` mode. The leader merges a branch run only when the owner
-asks, fast-forward only (decision 25; `013`).
+Since decision 27 (2026-11-30, amending 26), work start makes a branch in
+its own worktree by default, as the box above shows. On-main mode, in the
+child's **main checkout** like hand-over, is the opt-in, with `--main`, for
+tiny edits. The leader merges a branch run only when the owner asks,
+fast-forward only (decision 25; `013`).
 
 ## Where I left off
 
@@ -54,19 +55,22 @@ _Rewritten wholesale by `/wrap` at the end of each session — state, not a log.
 Never append a new dated entry; overwrite._
 
 - **current task** — `013`, built 2026-11-30; not closed. Decisions 25
-  (the leader merges on request, fast-forward only; amends 3) and 26
-  (on-main is the default; `--branch` opts in) recorded. `start-work.py`
-  runs on main unless `--branch`; `make run-merge`; `run-end` on an on-main
-  run removes nothing; schema 4 adds `mode`. Suite `8y`; live section `11`
-  adds one on-main run.
+  (the leader merges on request, fast-forward only; amends 3), 26 (on-main
+  default) and 27 (branch mode is the default again; `--main` opts in;
+  amends 26) recorded. `start-work.py` makes a branch in its own worktree
+  unless `--main`; `--branch` is an accepted no-op alias; `make run-merge`;
+  `run-end` on an on-main run removes nothing; schema 4 adds `mode`. Suite
+  `8y`; live section `11` runs one default branch run and one `--main` run.
 - **earlier** — `005` built 2026-11-30 (suite `8x`), not closed: `run-end`,
   `run-stop`, `runs-clean`, schema 3. `004` built 2026-11-30 (suite `8w`).
   `003` rebuilt 2026-11-29 under decision 22 (suite `8v`). `002` steps 1-5
   (suite `8s`-`8u`), decision 20's machine-local worktree list, and `001`
   (`8r`), all 2026-11-28.
 - **next concrete step** — the workspace leader's rules and procedure must
-  learn on-main start and `run-merge` (the leader's change, not this repo's;
-  `013` done-when 8). Then `011` on `004`'s reader (decision 21): call
+  learn branch mode as the default, `--main` for tiny edits, and
+  `run-merge` (the leader's change, not this repo's; `013` done-when 8).
+  They may keep passing `--branch` until then: it is a no-op alias. Then
+  `011` on `004`'s reader (decision 21): call
   `_runs_reader.read_runs()` (open runs only; `include_ended=True` for all),
   or read `make runs ARGS=--json`. It still needs the owner's calls listed in
   `011`'s done-when. `25` phase 1 has no measure yet; `005` leaves it as a
@@ -75,7 +79,8 @@ Never append a new dated entry; overwrite._
 - **files mid-edit** — none.
 - **uncommitted / unpushed** — none uncommitted; not pushed.
 - **open questions** — see **Open questions**. `013` asks the owner to
-  confirm one refusal it added (merge-6 below).
+  confirm two refusals it added: merge-6, and `--main` with `--branch`
+  (both in `013`).
 
 ## Why
 
@@ -87,8 +92,8 @@ user when it stops or has a question.
 | | Hand-over (`proposals`) | Work start (this effort) |
 |---|---|---|
 | Input | A ready proposal | An existing task ID |
-| Output | A task or epic ID | Commits on the default branch; with `--branch`, a branch ready for review (decisions 25, 26) |
-| Worktree | No — the target's main checkout | No by default — the main checkout (decision 26). With `--branch`, yes, listed machine-locally (decision 20) |
+| Output | A task or epic ID | A branch ready for review; with `--main`, commits on the default branch (decisions 25, 27) |
+| Worktree | No — the target's main checkout | Yes by default, listed machine-locally (decisions 20, 27). With `--main`, no — the main checkout |
 | Session | Short `claude -p`, rooted in the target | `claude -p` in the background, rooted in the main checkout or the worktree; each reply is `claude -p -r <id>` |
 | Back-and-forth | None | Status, questions, replies |
 
@@ -118,10 +123,10 @@ work-start worktree is that field made real.
 
 **In:**
 
-- Starting work in the repo's main checkout, the default (decision 26). At
-  most one open on-main run per repo.
-- With `--branch`: creating a worktree for a task that the workspace can see,
-  through the work-start worktree verb (decisions 18 and 20).
+- By default, creating a worktree for a task that the workspace can see,
+  through the work-start worktree verb (decisions 18, 20 and 27).
+- With `--main`: starting work in the repo's main checkout, for tiny edits
+  (decisions 26, 27). At most one open on-main run per repo.
 - Starting `claude -p` in the background, rooted in that folder, and
   resuming it with `claude -p -r <id>` to answer its questions (decision 13).
 - A run directory on the workspace side for status, questions, replies, and logs.
@@ -171,7 +176,7 @@ canonical status lives in their own files, not here.
 | 004 | status, questions, and replies: `status.json` as the record, `claude agents` as the live view — built 2026-11-30 (suite `8w`, live section `11`); settles open question 12 (decision 23) | built, not closed |
 | 011 | need: a periodic, read-only status dashboard for the leader and its children — built right after `004`, on `004`'s reader (decision 21): a watch view and a push alert | todo |
 | 005 | end of run: branch for review, worktree removal after merge — built 2026-11-30 under decision 24 (suite `8x`, live section `11`): `make run-end`, `make run-stop`, `make runs-clean`, ended runs hidden from `make runs`; `25`'s divergence measure left as a note. Merging moved to `013` (decision 25) | built, not closed |
-| 013 | on-main mode as the default, and the merge on request — built 2026-11-30 under decisions 25 and 26 (suite `8y`, live section `11`): `start-work --branch` opts in to a worktree; `make run-merge`, fast-forward only; schema 4 | built, not closed |
+| 013 | on-main mode, and the merge on request — built 2026-11-30 under decisions 25 and 26 (suite `8y`, live section `11`); default swapped the same day under decision 27: branch mode by default, `start-work --main` opts in to on-main; `make run-merge`, fast-forward only; schema 4 | built, not closed |
 | 006 | the leader skill gains work start | todo |
 | 007 | acceptance tests | todo |
 | 012 | need: a lean `CLAUDE.md` in every workspace once `dispatch` and the `proposals` leader skill ship — the interim leader rules leave it | todo |
@@ -696,9 +701,9 @@ Given a target repo and a task ID, the leader:
 opt-in with `--live`):
 
 - Launch: `start-work.py <repo> <task> --title T (--prompt-file F | --prompt
-  TEXT) [--base REF] [--keep PATH]...` (`make start-work`). *Since `013`
-  (decision 26), this worktree flow needs `--branch`; without it the run
-  starts in the main checkout.* It refuses, before
+  TEXT) [--base REF] [--keep PATH]...` (`make start-work`). *Since decision
+  27, this worktree flow is the default again; `--main` starts the run in
+  the main checkout instead (`013`).* It refuses, before
   it makes anything, a run directory that exists, no `claude` on `PATH`, a bad
   repo or task name, or an empty prompt or title. Then it runs
   `add-worktree.py <repo> work/<task> --run <id>`, writes `turns/1.prompt.md`,
@@ -1068,10 +1073,14 @@ Filed and built 2026-11-30 from two owner decisions: 25 (merge-5) and 26
 (workflow-5). A new task, not part of `002` or `005`: it changes both the
 launch and the end of a run, and `002` and `005` are recorded as built.
 
-**On-main is the default; `--branch` opts in** (decision 26). The flag is
-`--branch`, because the default needs no flag. `--base` needs `--branch`.
+**Branch mode is the default; `--main` opts in** (decision 27, amending 26,
+the same day). The default needs no flag. `--base` is refused with
+`--main`. `--branch` stays as an accepted no-op alias: the workspace
+leader's rules still pass it, and this repo does not change them.
+`--main` with `--branch` is refused, because the two name different
+modes. Every on-main refusal and the launch lock below are unchanged.
 
-| | on-main (default) | `--branch` |
+| | on-main (`--main`) | branch (default) |
 |---|---|---|
 | Child's folder | the repo's main checkout | a new worktree, `<repo>-work-<task>` |
 | Branch | the default branch: the `repos.yml` entry's `branch`, default `main` | `work/<task>` |
@@ -1132,12 +1141,13 @@ between two of its writes. `run-merge` refuses that case. A `waiting` or
 |---|---|
 | 1. on-main start makes no worktree and no local entry; `settings.json` lists the main checkout's parent files; claude runs in the main checkout | pass offline (`8y`) and live (2.1.332: the transcript was under the main checkout's project folder; the child saw only its own marker) |
 | 2. a second on-main run of a repo is refused while one is open, also when it is `finished` but not ended; a branch run beside it starts | pass offline |
-| 3. a dirty main checkout, one off its default branch, `--base` without `--branch`, and an unreadable run folder of the repo are refused, and nothing is made | pass offline |
-| 4. branch mode still works | pass offline (`8u`-`8x` now pass `--branch`) and live (the existing run in section `11`) |
+| 3. a dirty main checkout, one off its default branch, `--base` with `--main` (was: without `--branch`), and an unreadable run folder of the repo are refused, and nothing is made | pass offline |
+| 4. branch mode still works | pass offline (`8u`-`8x` now pass no mode flag; `8u` checks the record says `mode: branch`) and live (the existing run in section `11`) |
 | 5. `run-end` on an on-main run marks it ended and removes nothing | pass offline and live (the main checkout's `HEAD` unchanged) |
 | 6. `run-merge` fast-forwards a finished branch run and does not end it; it refuses a waiting run, a running run, a dirty worktree, a dirty main checkout, one off its default branch, a running on-main run of the repo, a merge that is not a fast-forward, and an on-main run, each with `main` unchanged | pass offline |
 | 7. no verb pushes | pass offline: the origin's refs are the same after every verb |
-| 8. the workspace leader's rules and procedure name on-main start and `run-merge` | not this repo's change: the leader updates its own files |
+| 8. the workspace leader's rules and procedure name branch mode as the default, `--main`, and `run-merge` | not this repo's change: the leader updates its own files |
+| 9. (decision 27) no flag gives branch mode; `--main` gives on-main; `--branch` is accepted and changes nothing; `--main --branch` is refused | pass offline (`8u`, `8y`) and live (section `11`: the marker run uses no flag, the on-main run passes `--main`) |
 
 The live run deleted both runs' transcripts and the `~/.claude/projects/`
 folders of its temp path; the list of project folders was the same before
@@ -1760,7 +1770,7 @@ Full list in [`dogfood` `32`](../dogfood/32-child-sessions-skip-parent-instructi
 ## Done when
 
 From the workspace root, the leader starts work on a task in a child repo:
-in its main checkout by default, or with `--branch` in a registered worktree.
+in a registered worktree by default, or with `--main` in its main checkout.
 A background session runs there, and `status.json` tracks it. The leader
 shows the user the session's state and questions and delivers replies. No
 work reaches `main` on the leader's own initiative: the leader commits

@@ -84,10 +84,10 @@ remove-worktree: ## remove a work-start worktree + its local entry, keeping the 
 	@python3 $(SCRIPTS)/remove-worktree.py $(ARGS)
 
 # Work start (dispatch 002, 013): run directory + turn 1 in the background.
-# On-main by default (decision 26): the child runs in the repo's main checkout.
-# --branch opts in to a new work/<task> branch in its own worktree.
+# Branch mode by default (decision 27): a new work/<task> branch in its own
+# worktree. --main opts in to the repo's main checkout, for tiny edits.
 # Returns at once; the run's record is .workspace/runs/<id>/status.json.
-start-work: ## start a background child on a task, on main (or --branch: own worktree)   ARGS="<repo> <task> --title T --prompt-file F [--branch]"
+start-work: ## start a background child on a task, in its own worktree (or --main: on main)   ARGS="<repo> <task> --title T --prompt-file F [--main]"
 	@python3 $(SCRIPTS)/start-work.py $(ARGS)
 
 # Run status and replies (dispatch 004). Read-only except run-reply. The reply

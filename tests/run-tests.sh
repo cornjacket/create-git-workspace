@@ -2879,9 +2879,10 @@ test_start_work() {
   local t0 t1
   t0=$(python3 -c 'import time; print(time.time())')
   out=$(cd "$ws" && PATH="$stub:$PATH" STUB_LOG="$log" STUB_GATE="$gate" \
-        make start-work ARGS="alpha 31 --branch --title 'Add a reset email' --prompt-file $brief" 2>&1); rc=$?
+        make start-work ARGS="alpha 31 --title 'Add a reset email' --prompt-file $brief" 2>&1); rc=$?
   t1=$(python3 -c 'import time; print(time.time())')
   assert_eq "make start-work exits 0" "0" "$rc"
+  assert_eq "...with no mode flag, in branch mode (decision 27)" "branch" "$(run_field "$rd" mode)"
   assert_eq "...and returns while turn 1 is still held open (done-when 8)" "running" \
     "$(run_field "$rd" state)"
   if python3 -c 'import sys; sys.exit(0 if float(sys.argv[2]) - float(sys.argv[1]) < 10 else 1)' "$t0" "$t1"; then
@@ -2969,7 +2970,7 @@ $(cat "$brief")" "$got"
   local L="$ws/.workspace/runs/worktrees.json"
   before=$(file_hash "$L")
   assert_fails "a second launch of the same task the same day is refused" \
-    env PATH="$stub:$PATH" python3 "$S/start-work.py" alpha 31 --branch --title T --prompt p
+    env PATH="$stub:$PATH" python3 "$S/start-work.py" alpha 31 --title T --prompt p
   assert_eq "...before add-worktree runs" "$before" "$(file_hash "$L")"
 
   # --- turn 2 through the same script, resumed (004 reuses it) ---
@@ -2990,7 +2991,7 @@ $(cat "$brief")" "$got"
   start_run() {
     local task=$1; shift
     (cd "$ws" && env PATH="$stub:$PATH" "$@" \
-       python3 "$S/start-work.py" alpha "$task" --branch --title "Task $task" --prompt "go $task" >/dev/null 2>&1)
+       python3 "$S/start-work.py" alpha "$task" --title "Task $task" --prompt "go $task" >/dev/null 2>&1)
     printf '%s\n' "$ws/.workspace/runs/$day-alpha-$task"
   }
   local r
@@ -3025,7 +3026,7 @@ $(cat "$brief")" "$got"
     "$(echo $(run_field "$r" state) $(run_field "$r" exit_code) $(run_field "$r" pid))"
   # kill on the turn script itself: it passes the signal on, then records.
   out=$(cd "$ws" && PATH="$stub:$PATH" STUB_GATE="$gate" \
-        python3 "$S/start-work.py" alpha 47 --branch --title T --prompt p 2>&1)
+        python3 "$S/start-work.py" alpha 47 --title T --prompt p 2>&1)
   r="$ws/.workspace/runs/$day-alpha-47"; wait_for 10 run_has_pid "$r"
   local driver; driver=$(printf '%s\n' "$out" | sed -n 's/.*turn script *PID \([0-9]*\).*/\1/p')
   kill "$driver"
@@ -3504,7 +3505,7 @@ test_run_end() {
   launch() { # launch <task> [env...]
     local task=$1; shift
     (cd "$ws" && env PATH="$stub:$PATH" STUB_REPLY="$done_reply" "$@" \
-       python3 "$S/start-work.py" alpha "$task" --branch --title "Task $task" --prompt "go" >/dev/null 2>&1)
+       python3 "$S/start-work.py" alpha "$task" --title "Task $task" --prompt "go" >/dev/null 2>&1)
   }
   launch 41; launch 42
   launch 43 STUB_GATE="$gate"
@@ -3683,11 +3684,13 @@ PY
 }
 
 # ---------------------------------------------------------------------------
-# 8y. On-main runs and the merge on request (dispatch 013, decisions 25, 26)
+# 8y. On-main runs and the merge on request (dispatch 013, decisions 25-27)
 #
-# start-work.py runs on the repo's main checkout by default: no worktree, no
-# local-list entry, at most one open on-main run per repo, and only from a
-# clean main checkout on its default branch. --branch opts in to the worktree.
+# start-work.py makes a work/<task> branch in its own worktree by default
+# (decision 27); --branch is an accepted no-op alias. --main opts in to the
+# repo's main checkout: no worktree, no local-list entry, at most one open
+# on-main run per repo, and only from a clean main checkout on its default
+# branch.
 # run-end on an on-main run removes nothing. run-merge.py fast-forwards the
 # main checkout to a finished branch run's branch, refuses everything else,
 # and never pushes. `claude` is the 8w STUB.
@@ -3724,11 +3727,11 @@ test_on_main_and_merge() {
     git -C "$1" -c user.email="$TEST_AUTHOR" -c user.name=Dev commit -qm "feat(x): add $2"
   }
 
-  # --- on-main is the default: no worktree, no local entry ---
-  out=$(SW_ENV="STUB_GATE=$gate" sw alpha 61 --title "On main" --prompt "go 61"); rc=$?
+  # --- --main runs in the main checkout: no worktree, no local entry ---
+  out=$(SW_ENV="STUB_GATE=$gate" sw alpha 61 --main --title "On main" --prompt "go 61"); rc=$?
   printf '%s\n' "$out" | sed 's/^/      /'
   local M1="$runs/$day-alpha-61"
-  assert_eq "start-work with no --branch exits 0" "0" "$rc"
+  assert_eq "start-work --main exits 0" "0" "$rc"
   assert_grep "...and says it runs on main, with no worktree" 'main checkout .*no worktree' \
     <(printf '%s\n' "$out")
   assert_no_file "...makes no worktree folder" "$ws/alpha-work-61"
@@ -3754,25 +3757,30 @@ print(" ".join(sorted(d))); print("\n".join(d["claudeMdExcludes"]))' "$M1/settin
 
   # --- at most one open on-main run per repo ---
   local L="$runs/worktrees.json"
-  out=$(sw alpha 62 --title T --prompt p); rc=$?
+  out=$(sw alpha 62 --main --title T --prompt p); rc=$?
   if [ "$rc" -ne 0 ]; then ok "a second on-main run of the same repo is refused"; else bad "a second on-main run of the same repo is refused" "$out"; fi
   assert_grep "...naming the open run" "$day-alpha-61 is an open on-main run of alpha" <(printf '%s\n' "$out")
   assert_no_file "...and nothing is made" "$runs/$day-alpha-62"
   # It is refused while the first run waits for a reply, too: open, not running.
   touch "$gate"; wait_for 10 run_not_running "$M1"; rm -f "$gate"
   assert_fails "...and while the first run is finished but not ended" \
-    sh -c "cd '$ws' && PATH='$stub:$PATH' python3 '$S/start-work.py' alpha 62 --title T --prompt p"
+    sh -c "cd '$ws' && PATH='$stub:$PATH' python3 '$S/start-work.py' alpha 62 --main --title T --prompt p"
   assert_no_file "...still nothing made" "$runs/$day-alpha-62"
 
   # A branch run of the same repo may run beside it: its own worktree.
+  # --branch is the default (decision 27); passing it is accepted and changes nothing.
   out=$(sw alpha 63 --branch --title "Beside" --prompt p); rc=$?
-  assert_eq "a --branch run of the same repo starts while the on-main run is open" "0" "$rc"
+  assert_eq "a --branch run (the no-op alias) starts while the on-main run is open" "0" "$rc"
   assert_file "...in its own worktree" "$ws/alpha-work-63/.git"
   wait_for 10 run_not_running "$runs/$day-alpha-63"
   assert_eq "...recorded as mode branch" "branch work/63" \
     "$(echo $(run_field "$runs/$day-alpha-63" mode) $(run_field "$runs/$day-alpha-63" branch))"
-  assert_fails "--base without --branch is refused" \
-    sh -c "cd '$ws' && PATH='$stub:$PATH' python3 '$S/start-work.py' alpha 64 --title T --prompt p --base main"
+  assert_fails "--base with --main is refused" \
+    sh -c "cd '$ws' && PATH='$stub:$PATH' python3 '$S/start-work.py' alpha 64 --main --title T --prompt p --base main"
+  assert_fails "--main with --branch is refused" \
+    sh -c "cd '$ws' && PATH='$stub:$PATH' python3 '$S/start-work.py' alpha 64 --main --branch --title T --prompt p"
+  assert_no_file "...and neither makes a run" "$runs/$day-alpha-64"
+  assert_no_file "...or a worktree" "$ws/alpha-work-64"
 
   # --- run-end on an on-main run: ended, nothing removed ---
   local head_a; head_a=$(git -C "$A" rev-parse HEAD)
@@ -3791,13 +3799,13 @@ print(" ".join(sorted(d))); print("\n".join(d["claudeMdExcludes"]))' "$M1/settin
 
   # --- the main checkout must be clean and on its default branch ---
   printf 'scratch\n' > "$A/scratch.txt"
-  out=$(sw alpha 65 --title T --prompt p); rc=$?
+  out=$(sw alpha 65 --main --title T --prompt p); rc=$?
   if [ "$rc" -ne 0 ]; then ok "an on-main start with a dirty main checkout is refused"; else bad "an on-main start with a dirty main checkout is refused" "$out"; fi
   assert_grep "...and says dirty" 'is dirty' <(printf '%s\n' "$out")
   assert_no_file "...nothing made" "$runs/$day-alpha-65"
   rm -f "$A/scratch.txt"
   git -C "$A" checkout -q -b side
-  out=$(sw alpha 65 --title T --prompt p); rc=$?
+  out=$(sw alpha 65 --main --title T --prompt p); rc=$?
   if [ "$rc" -ne 0 ]; then ok "an on-main start off the default branch is refused"; else bad "an on-main start off the default branch is refused" "$out"; fi
   assert_grep "...and names the branch it is on" "on 'side', not on its default branch 'main'" <(printf '%s\n' "$out")
   assert_no_file "...nothing made" "$runs/$day-alpha-65"
@@ -3805,12 +3813,12 @@ print(" ".join(sorted(d))); print("\n".join(d["claudeMdExcludes"]))' "$M1/settin
 
   # An unreadable record that may be an on-main run of the repo is refused.
   mkdir -p "$runs/$day-alpha-zz"; printf 'not json\n' > "$runs/$day-alpha-zz/status.json"
-  out=$(sw alpha 65 --title T --prompt p); rc=$?
+  out=$(sw alpha 65 --main --title T --prompt p); rc=$?
   if [ "$rc" -ne 0 ]; then ok "an unreadable run folder of the repo blocks an on-main start"; else bad "an unreadable run folder of the repo blocks an on-main start" "$out"; fi
   rm -rf "${runs:?}/$day-alpha-zz"
 
   # Once the first on-main run ended, a new one may start.
-  out=$(sw alpha 65 --title "Second on main" --prompt p); rc=$?
+  out=$(sw alpha 65 --main --title "Second on main" --prompt p); rc=$?
   assert_eq "after run-end, a new on-main run of the repo starts" "0" "$rc"
   wait_for 10 run_not_running "$runs/$day-alpha-65"
 
@@ -3829,13 +3837,13 @@ print(" ".join(sorted(d))); print("\n".join(d["claudeMdExcludes"]))' "$M1/settin
   assert_fails "run-merge refuses an unknown run" sh -c "cd '$ws' && make run-merge RUN=2026-01-01-alpha-zz"
   # A branch run that is not finished: the child did not report done.
   out=$(cd "$ws" && env PATH="$stub:$PATH" STUB_REPLY="A question?" \
-          python3 "$S/start-work.py" alpha 66 --branch --title T --prompt p 2>&1)
+          python3 "$S/start-work.py" alpha 66 --title T --prompt p 2>&1)
   wait_for 10 run_not_running "$runs/$day-alpha-66"
   commit_in "$ws/alpha-work-66" w66.txt
   merge_refused "run-merge refuses a waiting run" "$day-alpha-66" 'is waiting, not finished'
   # A running branch run.
   out=$(cd "$ws" && env PATH="$stub:$PATH" STUB_GATE="$gate" STUB_REPLY="$done_reply" \
-          python3 "$S/start-work.py" alpha 67 --branch --title T --prompt p 2>&1)
+          python3 "$S/start-work.py" alpha 67 --title T --prompt p 2>&1)
   wait_for 10 run_has_pid "$runs/$day-alpha-67"
   merge_refused "run-merge refuses a running run" "$day-alpha-67" 'is running'
   touch "$gate"; wait_for 10 run_not_running "$runs/$day-alpha-67"; rm -f "$gate"
@@ -3853,7 +3861,7 @@ print(" ".join(sorted(d))); print("\n".join(d["claudeMdExcludes"]))' "$M1/settin
 
   # An on-main run of the repo is running: its child works in the checkout.
   out=$(cd "$ws" && PATH="$stub:$PATH" make run-end RUN=$day-alpha-65 2>&1)
-  out=$(SW_ENV="STUB_GATE=$gate" sw alpha 68 --title T --prompt p)
+  out=$(SW_ENV="STUB_GATE=$gate" sw alpha 68 --main --title T --prompt p)
   wait_for 10 run_has_pid "$runs/$day-alpha-68"
   merge_refused "run-merge refuses while an on-main run of the repo is running" "$B63" "on-main run .*-alpha-68 of alpha is running"
   touch "$gate"; wait_for 10 run_not_running "$runs/$day-alpha-68"; rm -f "$gate"
@@ -3877,7 +3885,7 @@ print(" ".join(sorted(d))); print("\n".join(d["claudeMdExcludes"]))' "$M1/settin
 
   # Not a fast-forward: main moved on after the branch started.
   out=$(cd "$ws" && env PATH="$stub:$PATH" STUB_REPLY="$done_reply" \
-          python3 "$S/start-work.py" alpha 69 --branch --title T --prompt p 2>&1)
+          python3 "$S/start-work.py" alpha 69 --title T --prompt p 2>&1)
   wait_for 10 run_not_running "$runs/$day-alpha-69"
   commit_in "$ws/alpha-work-69" w69.txt
   commit_in "$A" main-only.txt
@@ -4049,10 +4057,10 @@ test_github_remote() {
 # 005: after turn 2, `make run-end` ends the run. The worktree and its local
 # entry go; the branch and the run folder stay.
 #
-# 013 (decision 26): the run above opts in with --branch. A second, one-turn
-# run uses the default on-main mode: it runs in the child's main checkout,
-# makes no worktree, passes the marker test there, and `make run-end` ends it
-# with nothing removed.
+# 013 (decision 27): the run above uses the default branch mode. A second,
+# one-turn run opts in to on-main mode with --main: it runs in the child's
+# main checkout, makes no worktree, passes the marker test there, and
+# `make run-end` ends it with nothing removed.
 #
 # Clean-up: the test deletes the run's transcript, then every project folder
 # under ~/.claude/projects/ whose name is this test's temporary path, encoded.
@@ -4097,7 +4105,7 @@ test_live_start_work() {
 ### Child report
 - **Status:** needs-decision"
   local out rc
-  out=$(cd "$ws" && python3 "$S/start-work.py" kid 1 --branch --title "Live marker check" --prompt "$prompt" 2>&1); rc=$?
+  out=$(cd "$ws" && python3 "$S/start-work.py" kid 1 --title "Live marker check" --prompt "$prompt" 2>&1); rc=$?
   assert_eq "live: start-work exits 0" "0" "$rc"
   local rd; rd=$(ls -d "$ws"/.workspace/runs/*-kid-1 2>/dev/null | head -1)
   local sid; sid=$(run_field "$rd" session_id)
@@ -4224,12 +4232,12 @@ print(sum(1 for e in json.load(sys.stdin) if e.get("name") == sys.argv[1]))' "$n
   out=$(cd "$ws" && make runs 2>&1)
   assert_no_grep "live: make runs hides the ended run" "^$rid " <(printf '%s\n' "$out")
 
-  # 013: one on-main run (the default; decision 26). One turn, ending on done.
+  # 013: one on-main run (--main; decision 27). One turn, ending on done.
   local mprompt="Do not use any tools. List every phrase of the form WORD-MARKER-WORD that appears in your instructions or context, one per line, or reply NONE. Then end your reply with these two lines, exactly as written:
 ### Child report
 - **Status:** done"
   local kid_head; kid_head=$(git -C "$ws/kid" rev-parse HEAD)
-  out=$(cd "$ws" && python3 "$S/start-work.py" kid 2 --title "Live on-main check" --prompt "$mprompt" 2>&1); rc=$?
+  out=$(cd "$ws" && python3 "$S/start-work.py" kid 2 --main --title "Live on-main check" --prompt "$mprompt" 2>&1); rc=$?
   printf '%s\n' "$out" | sed 's/^/      /'
   assert_eq "live: an on-main start-work exits 0 (013)" "0" "$rc"
   local mrd; mrd=$(ls -d "$ws"/.workspace/runs/*-kid-2 2>/dev/null | head -1)

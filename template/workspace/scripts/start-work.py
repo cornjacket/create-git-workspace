@@ -1,15 +1,24 @@
 #!/usr/bin/env python3
-"""Start a background child session on one task: on main, or on its own branch.
+"""Start a background child session on one task: on its own branch, or on main.
 
     start-work.py <repo> <task> --title TEXT (--prompt-file FILE | --prompt TEXT)
-                  [--branch [--base REF]] [--keep PATH]...
+                  [--base REF | --main] [--keep PATH]...
 
 The leader's work-start verb (`dispatch` 002, 013). It returns as soon as turn
 1 is started; it does not wait for the child.
 
-TWO MODES (decision 26). ON-MAIN IS THE DEFAULT; `--branch` opts in.
+TWO MODES (decision 27, amending 26). BRANCH MODE IS THE DEFAULT; `--main`
+opts in to on-main mode, for tiny edits.
 
-  on-main   The child runs in the repo's MAIN CHECKOUT, on its default branch
+  branch    The default. `main` only receives reviewed work, and an unwanted
+            run costs a deleted branch, not a revert. `add-worktree.py <repo>
+            work/<task> --run <id>`: a new branch, a worktree beside the
+            parent at `<repo>-work-<task>`, and an entry in the machine-local
+            list `.workspace/runs/worktrees.json` (decisions 18, 20). `--base`
+            picks the commit the branch starts from. The main checkout stays
+            on `main`. `--branch` is accepted and does nothing: it names the
+            default.
+  --main    The child runs in the repo's MAIN CHECKOUT, on its default branch
             (the entry's registered `branch`, default `main`). No worktree, no
             local-list entry. Refused, before anything is made, if:
               - another on-main run of the same repo is open (`ended_at`
@@ -18,12 +27,6 @@ TWO MODES (decision 26). ON-MAIN IS THE DEFAULT; `--branch` opts in.
               - the main checkout is dirty, or not on its default branch.
             A branch-mode run of the same repo may be open at the same time:
             it works in its own worktree.
-  --branch  For parallel work in one repo, long or risky work, or work the
-            owner reviews as a whole. `add-worktree.py <repo> work/<task>
-            --run <id>`: a new branch, a worktree beside the parent at
-            `<repo>-work-<task>`, and an entry in the machine-local list
-            `.workspace/runs/worktrees.json` (decisions 18, 20). `--base`
-            picks the commit the branch starts from.
 
 Both modes then make the same things:
 
@@ -49,7 +52,7 @@ It is written once (`011` gap 3).
 
 Refusals, all before anything is made: a run directory that already exists,
 `claude` not on PATH, a bad repo name or task ID, a missing prompt or title,
-`--base` without `--branch`, and the on-main refusals above.
+`--base` with `--main`, and the on-main refusals above.
 add-worktree.py then refuses an unregistered repo or an existing branch.
 """
 import argparse
@@ -141,8 +144,8 @@ def start_on_main(a, rid, rdir, prompt):
             raise Refused(
                 f"run {hits[0]} is an open on-main run of {a.repo}. At most one "
                 "on-main run per repo is open at a time (decision 26). End it "
-                f"with `make run-end RUN={hits[0]}`, or start this one with "
-                "--branch. Nothing was made.")
+                f"with `make run-end RUN={hits[0]}`, or start this one "
+                "without --main. Nothing was made.")
         if unreadable:
             raise Refused(
                 f"the run folder {unreadable[0]} has an unreadable status.json, so "
@@ -165,11 +168,15 @@ def main(argv=None):
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--prompt-file", metavar="FILE", help="turn 1's prompt (the brief)")
     src.add_argument("--prompt", metavar="TEXT", help="turn 1's prompt, inline")
+    ap.add_argument("--main", action="store_true",
+                    help="run in the repo's main checkout, on its default branch, "
+                         "for tiny edits (default: a new work/<task> branch in its "
+                         "own worktree)")
     ap.add_argument("--branch", action="store_true",
-                    help="run on a new work/<task> branch in its own worktree "
-                         "(default: the repo's main checkout)")
-    ap.add_argument("--base", metavar="REF", help="with --branch: commit the branch "
-                                                  "starts from (default: the parent's branch)")
+                    help="accepted and ignored: branch mode is the default (decision 27)")
+    ap.add_argument("--base", metavar="REF", help="the commit the branch starts from "
+                                                  "(default: the parent's branch); "
+                                                  "not with --main")
     ap.add_argument("--keep", action="append", default=[], metavar="PATH",
                     help="an absolute parent instruction file the child still loads")
     a = ap.parse_args(argv)
@@ -180,9 +187,12 @@ def main(argv=None):
         rdir = R.run_dir(rid)
     except R.RunStatusError as e:
         sys.exit(f"start-work: {e}")
-    if a.base and not a.branch:
-        sys.exit("start-work: --base needs --branch. An on-main run works on the "
-                 "default branch as it is. Nothing was made.")
+    if a.main and a.branch:
+        sys.exit("start-work: --main and --branch are two modes; pick one. "
+                 "Nothing was made.")
+    if a.base and a.main:
+        sys.exit("start-work: --base cannot go with --main. An on-main run works "
+                 "on the default branch as it is. Nothing was made.")
     if rdir.exists():
         sys.exit(f"start-work: run directory {rdir} already exists. "
                  "One run per repo, task and day.")
@@ -202,7 +212,7 @@ def main(argv=None):
 
     # --- the folder the child runs in, and the record ---
     try:
-        if a.branch:
+        if not a.main:
             folder, branch, entry_name = make_worktree(a, rid)
             session_id = write_run(
                 a, rdir, prompt, folder, branch, R.MODE_BRANCH,
@@ -221,11 +231,11 @@ def main(argv=None):
         sys.exit(f"start-work: cannot start the turn script: {e}. The run is stopped.")
 
     name = R.child_name(a.repo, a.task)
-    mode = "branch" if a.branch else "on-main"
+    mode = "on-main" if a.main else "branch"
     print()
     print(f"[start-work] started turn 1 of run {rid} ({mode})")
     print(f"  run directory  {rdir}")
-    if a.branch:
+    if not a.main:
         print(f"  worktree       {folder}  (branch {branch})")
     else:
         print(f"  main checkout  {folder}  (branch {branch}; no worktree)")
