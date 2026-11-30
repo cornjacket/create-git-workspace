@@ -88,9 +88,12 @@ real interface and read better for anything with arguments.
 | `make kernel-check` | `inject-kernel.py --check` | report stale/missing kernels without writing. Repos with `inject_kernel: false` are not reported |
 | `make kernel-opt-out` | `inject-kernel.py --opt-out` | record `inject_kernel: false`, so the kernel is never injected into the repo (§7.1). `ARGS="<name>…"` |
 | `make kernel-opt-in` | `inject-kernel.py --opt-in` | clear the opt-out, then inject (§7.1). `ARGS="<name>…"` |
-| `make runs` | `runs.py list` | one line per work-start run: run ID, repo, task, title, state, turn, age, live PID (§3). `ARGS="--json"` for scripts. Read-only |
+| `make runs` | `runs.py list` | one line per open work-start run: run ID, repo, task, title, state, turn, age, live PID (§3). `ARGS="--all"` adds ended runs; `ARGS="--json"` for scripts. Read-only |
 | `make run-status` | `runs.py show` | one run's whole record, its question or result, and its turn files. `RUN=<id>`; `ARGS="--json"`. Read-only |
 | `make run-reply` | `run-reply.py` | send a reply as the run's next turn, in the background. `RUN=<id> FILE=<path>`, or `FILE=-` for stdin |
+| `make run-end` | `run-end.py` | after you merge: remove the run's worktree (branch kept) and mark the run ended; the run folder stays (§3). `RUN=<id>` |
+| `make run-stop` | `run-stop.py` | clear a stuck `MISMATCH` run to `stopped`, only when no process of the run is alive. Never kills anything. `RUN=<id>` |
+| `make runs-clean` | `runs-clean.py` | list ended run folders past the retention period; `ARGS="--yes"` deletes them. `ARGS="--days N"` overrides the period |
 | — | `sync.py` | report which repos are readable. Read-only; it never clones |
 | — | `daily.sh` | the scheduled REMOTE routine's entry point (§4) |
 | — | `lib.sh`, `_status_lib.py`, `_repos_edit.py`, `_runs_lib.py`, `_runs_reader.py`, `_instructions_lib.py` | shared helpers, not run directly |
@@ -190,12 +193,15 @@ so its comments and ordering survive.
   While a run is open, its branch has no upstream. `make status` shows that as
   `run branch not pushed (note)`, in the parent's row and in every worktree
   row of that parent (they share branches), and does not exit non-zero for it.
-  After `remove-worktree`, the kept branch is ordinary unpushed work again.
+  After `make run-end` (or `remove-worktree`), the kept branch is ordinary
+  unpushed work again, until you merge or delete it.
 - **Run status and replies** (`runs.py`, `run-reply.py`). The record is
   each run's `status.json`. `claude agents --json` is a live view only: it
   lists a run only while a turn runs. The reader matches an entry on the
   run's session ID and adds "running now" and the PID.
-  - `make runs` lists every run folder, including runs whose turn has ended.
+  - `make runs` lists every open run folder, including runs whose turn has
+    ended. Ended runs (see **End of a run** below) are hidden, with a count;
+    `ARGS="--all"` shows them, with the state `<state>/ended`.
     `ARGS="--json"` prints the same data for a script; `--no-live` skips
     `claude agents`.
   - `make run-status RUN=<id>` prints the whole record, the live PID, and the
@@ -208,18 +214,44 @@ so its comments and ordering survive.
     worktree with the same `settings.json`. It returns at once. Pass the
     reply as a file, or `FILE=-` to read stdin. A make variable cannot carry
     multi-line text with quotes or `$` safely.
-  - `make run-reply` **refuses** a `running` run, a run whose worktree is
-    gone, an empty reply, or no `claude` on `PATH`. It exits non-zero and
+  - `make run-reply` **refuses** a `running` run, an ended run, a run whose
+    worktree is gone, an empty reply, or no `claude` on `PATH`. It exits non-zero and
     starts nothing. It checks and starts under a per-run lock, so two turns
     never run on one session.
   - **Mismatch.** A record that says `running` while no live `claude`
     process matches (no `claude agents` entry, and the recorded PID is gone)
     shows as `MISMATCH`. Only a turn script killed with `kill -9` leaves
-    this. No verb rewrites the record, and `make run-reply` refuses the run.
-    A `running` record with no PID yet, written in the last 30 s, shows as
+    this. `make run-reply` refuses the run. `make run-stop RUN=<id>` clears
+    it (below). A `running` record with no PID yet, written in the last 30 s, shows as
     `starting` instead: the turn script has not recorded the PID yet.
   - With no `claude` on `PATH`, the verbs still read the records. They say
     the live view is unavailable, and check the recorded PID instead.
+- **End of a run** (`run-end.py`, `run-stop.py`, `runs-clean.py`). The child
+  commits on its branch. You review and merge; the leader never merges or
+  pushes.
+  - `make run-end RUN=<id>`, after the merge, removes the run's worktree
+    through `remove-worktree.py`, then sets `ended_at` in `status.json`. It
+    **refuses** a `running` run (a `MISMATCH` too) and a dirty worktree, and
+    then marks nothing. It keeps the branch and does not check for a merge.
+    It keeps the run folder: the turn prompts and replies are the only record
+    of what each turn was told and answered. It changes no tracked wrapper
+    file. A second `run-end` on an ended run does nothing.
+  - **Ended is a field, not a state.** `state` still says how the last turn
+    ended (`finished`, `waiting` or `stopped`); `ended_at` says the run is
+    over. A record written before `ended_at` existed (schema 1) reads as not
+    ended.
+  - `make run-stop RUN=<id>` clears a stuck `MISMATCH`: it writes `stopped`
+    and `pid: null`; `exit_code` stays null, because it is not known. It
+    **refuses** unless the reader shows a `MISMATCH` and no process of the
+    run is alive: no command line holds the session ID, and no `run-turn.py
+    --run <id>` runs. It never kills a process. After it, reply or end the
+    run.
+  - `make runs-clean` lists the ended run folders whose `ended_at` is older
+    than the retention period, and deletes nothing. `ARGS="--yes"` deletes
+    them. It never deletes an open run, an unreadable record, or a run a
+    listed worktree still names. The period is `ARGS="--days N"`, else
+    `run_retention_days` in `.workspace/config.yml`, else 30 days. `0` means
+    every ended run.
 
 `repos.yml` entries also carry `priority`, which orders the "At a glance" table
 in `daily-plan-summary.md`, and `description` — one line of "what is this repo",

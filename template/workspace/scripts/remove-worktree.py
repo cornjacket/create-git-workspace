@@ -26,8 +26,9 @@ entry stays, so the workspace still sees the worktree.
 A worktree whose folder is already gone loses only its entry (and git's stale
 record of it, through `git worktree prune`).
 
-The run's own record (`.workspace/runs/<id>/status.json`) is not touched. How
-long a run directory lives is `dispatch` open question 6.
+The run's own record (`.workspace/runs/<id>/status.json`) is not touched. To
+end a run, use `run-end.py` (`make run-end`): it calls this verb, then marks
+the run ended and keeps its folder (`dispatch` decision 24).
 """
 import argparse
 import os

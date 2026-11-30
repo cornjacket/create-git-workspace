@@ -48,26 +48,24 @@ and work start (this effort).
 _Rewritten wholesale by `/wrap` at the end of each session — state, not a log.
 Never append a new dated entry; overwrite._
 
-- **current task** — `004`, built 2026-11-30; not closed. `make runs`,
-  `make run-status` and `make run-reply`, on one reader (`_runs_reader.py`).
-  Suite `8w` covers all six done-when items offline. Live section `11` now
-  sends turn 2 with `make run-reply`: done-when 2 and 4 pass, and so does
-  `002`'s done-when 7 resume half. Open question 12 is settled by the reply
-  refusal (decision 23).
-- **earlier** — `003` rebuilt 2026-11-29 under decision 22 (suite `8v`), not
-  closed. `002` steps 1-5 (suite `8s`-`8u`), decision 20's machine-local
-  worktree list, and `001` (`8r`), all 2026-11-28.
+- **current task** — `005`, built 2026-11-30; not closed. Decision 24
+  recorded (open question 6 closed; the owner's runs-19 answer). `make
+  run-end`, `make run-stop` and `make runs-clean`; `ended_at` is a field, not
+  a state; schema 3. Suite `8x`; live section `11` now ends its run.
+- **earlier** — `004` built 2026-11-30 (suite `8w`), not closed. `003`
+  rebuilt 2026-11-29 under decision 22 (suite `8v`). `002` steps 1-5 (suite
+  `8s`-`8u`), decision 20's machine-local worktree list, and `001` (`8r`),
+  all 2026-11-28.
 - **next concrete step** — `011` on `004`'s reader (decision 21): call
-  `_runs_reader.read_runs()`, or read `make runs ARGS=--json`. It still needs
-  the owner's calls listed in `011`'s done-when. `005` uses
-  `remove-worktree.py` (decision 19). `25` phase 1 still feeds `005`. Reading
-  `keep` from `config.yml` waits on `dogfood` `32` open question 3.
+  `_runs_reader.read_runs()` (open runs only; `include_ended=True` for all),
+  or read `make runs ARGS=--json`. It still needs the owner's calls listed in
+  `011`'s done-when. `25` phase 1 has no measure yet; `005` leaves it as a
+  note. Reading `keep` from `config.yml` waits on `dogfood` `32` open
+  question 3.
 - **files mid-edit** — none.
 - **uncommitted / unpushed** — none uncommitted; not pushed.
-- **open questions** — see **Open questions**. Open question 12 is closed by
-  decision 23. New, for the owner: how a stuck mismatch run (`running`, no
-  live process) is cleared. No verb does it; `004` built none, because its
-  reader must not rewrite `status.json`.
+- **open questions** — see **Open questions**. Open question 6 is closed by
+  decision 24.
 
 ## Why
 
@@ -139,8 +137,8 @@ work-start worktree is that field made real.
 In build order.
 
 `009` is done (decision 14), and `001`-`004` were revised to match it on
-2026-11-28. `001` is done (2026-11-28). `002`, `003` and `004` are built;
-`011` is next (decision 21). The three pulled-in
+2026-11-28. `001` is done (2026-11-28). `002`, `003`, `004` and `005` are
+built; `011` is next (decision 21). The three pulled-in
 tasks gate `002` (`12`, `32`) and `005` (`12`, `25`). Their
 canonical status lives in their own files, not here.
 
@@ -156,7 +154,7 @@ canonical status lives in their own files, not here.
 | 003 | the end-of-turn state, set by the turn script — decision 22 dropped the `Stop` hook built 2026-11-28; rebuilt in `run-turn.py` 2026-11-29 (suite `8v`, live section `11`); implements decision 17 | built, not closed |
 | 004 | status, questions, and replies: `status.json` as the record, `claude agents` as the live view — built 2026-11-30 (suite `8w`, live section `11`); settles open question 12 (decision 23) | built, not closed |
 | 011 | need: a periodic, read-only status dashboard for the leader and its children — built right after `004`, on `004`'s reader (decision 21): a watch view and a push alert | todo |
-| 005 | end of run: branch for review, worktree removal after merge | todo |
+| 005 | end of run: branch for review, worktree removal after merge — built 2026-11-30 under decision 24 (suite `8x`, live section `11`): `make run-end`, `make run-stop`, `make runs-clean`, ended runs hidden from `make runs`; `25`'s divergence measure left as a note | built, not closed |
 | 006 | the leader skill gains work start | todo |
 | 007 | acceptance tests | todo |
 | 012 | need: a lean `CLAUDE.md` in every workspace once `dispatch` and the `proposals` leader skill ship — the interim leader rules leave it | todo |
@@ -535,7 +533,7 @@ fixed.
 
 | Field | Set | Meaning |
 |---|---|---|
-| `schema` | at launch | schema version, `1`. Version 2 (`hook_turn`, `hook_at`) was withdrawn by decision 22 before any workspace ran it |
+| `schema` | at launch | schema version, `3` since `005`. Version 2 (`hook_turn`, `hook_at`) was withdrawn by decision 22 before any workspace ran it, and is not reused. A version 1 record reads as version 3 with `ended_at: null` |
 | `repo`, `task` | at launch | target repo name in `repos.yml`, task ID in its task system |
 | `title` | at launch | the task title, once (`011` gap 3) |
 | `worktree`, `branch` | at launch | absolute worktree path, branch name |
@@ -547,6 +545,7 @@ fixed.
 | `exit_code` | turn exit | exit code of the last turn; `null` while it runs |
 | `result_file` | turn exit | `turns/<n>.json` of the last turn |
 | `started_at`, `updated_at` | at launch; every write | ISO 8601 times |
+| `ended_at` | run end (`005`) | ISO 8601 time the run ended; `null` while it is open (decision 24) |
 
 States:
 
@@ -571,8 +570,8 @@ sees a half-written file.
    This proves the record does not depend on `claude agents`.
 4. The schema is written in one place, and `002`-`004` cite it.
 
-Not gated by any open question. Open question 6 (how long a run directory
-lives) belongs to `005`.
+Not gated by any open question. How long a run directory lives (open
+question 6) is answered by decision 24 and built in `005`.
 
 ### 002 — the launch
 
@@ -604,8 +603,9 @@ Given a target repo and a task ID, the leader:
      as the list if they were enough. They are not, for three reasons:
      - `make add-worktree` can make a worktree with no run, so there is no
        `status.json`.
-     - A run's record outlives its worktree (open question 6), and
-       `status.json` has no field that says the worktree was removed.
+     - A run's record outlives its worktree (decision 24). `ended_at`
+       (`005`) says the run ended, but a worktree can also go without a run
+       ending.
      - The worktree exists before the launch writes `status.json`, so a
        failure between the two would hide it.
 
@@ -955,6 +955,89 @@ local-list entry behind, and changes no tracked wrapper file (decision 20).
 that was committed. It refuses only a dirty worktree. After removal the kept
 branch shows in `make status` as ordinary unpushed work until the user merges
 or deletes it.
+
+**Built 2026-11-30** (suite section `8x`; live section `11`, opt-in with
+`--live`), under decision 24:
+
+- **End:** `run-end.py <id>` (`make run-end RUN=<id>`). Under `004`'s per-run
+  lock (`_runs_lib.run_locked`), so no reply can start a turn halfway through:
+  1. It refuses a `running` run, a `MISMATCH` too (clear it with `run-stop`
+     first). It also refuses a run whose worktree is still on disk but not in
+     the local list, because it cannot remove that one through
+     `remove-worktree`.
+  2. It runs `remove-worktree.py <entry>` for the entry whose `run` is the
+     run ID. That verb refuses a dirty worktree and keeps the branch. If it
+     refuses, the run is not marked ended.
+  3. It sets `ended_at` (`_runs_lib.mark_ended`).
+
+  It runs no git command of its own: no merge, no push (decision 3). A second
+  `run-end` does nothing and exits 0. A run whose worktree is already gone
+  and unlisted is marked ended with nothing to remove, so a retry after a
+  failed write finishes the job. It changes no tracked wrapper file
+  (decision 20).
+- **"Ended" is a field, not a state.** `ended_at`, nullable, at the end of
+  the record. Why:
+  - `011` gap 1 (user, 2026-11-12) fixes the state names at `running`,
+    `waiting`, `finished`, `stopped`: "No new names."
+  - `state` keeps saying how the last turn ended, so an ended run still
+    shows `finished` or `stopped`.
+  - `011`'s push alert keys on state changes. Ending a run is not a turn
+    outcome, so it fires no alert.
+- **Schema 3.** The schema's rule says to bump the version when a reader
+  could misread an old file. Version 2 was withdrawn (decision 22) and is
+  not reused, so a stray version 2 file is an error, not a misread. A
+  version 1 record reads as version 3 with `ended_at: null`
+  (`_runs_lib._upgrade`); the read does not rewrite the file, and the next
+  write stores version 3. An older reader refuses a version 3 file rather
+  than show an ended run as open.
+- **Stop:** `run-stop.py <id>` (`make run-stop RUN=<id>`). Under the same
+  lock, it refuses unless both hold:
+  - the reader shows the run as a `MISMATCH` (`running`, not running now,
+    not `starting`);
+  - no process of the run is alive: no command line holds its session ID,
+    and no `run-turn.py --run <id>` runs (`_runs_reader.run_processes`). It
+    refuses if `ps` cannot be read.
+
+  Then it writes `stopped` and `pid: null` (decision 16). `exit_code` stays
+  `null`: the exit code was never recorded. It never kills a process.
+- **Cleanup:** `runs-clean.py [--days N] [--yes]` (`make runs-clean`). It
+  **lists only** by default; `--yes` deletes. It deletes a folder only if
+  its record is valid, `ended_at` is more than N days ago, and no listed
+  worktree names the run. Under `--yes` it checks each folder again under the
+  run lock. An open run or an unreadable record is never deleted.
+  - **N:** `--days N`, else `run_retention_days` in `.workspace/config.yml`,
+    else `_runs_lib.RETENTION_DAYS_DEFAULT`, **30**. `config.yml` is seeded
+    once and is the user's file, so the template carries the key as a
+    comment, and existing workspaces get the default. `0` means every ended
+    run.
+- **The reader** (`_runs_reader.py`) adds `ended` and `ended_at` to each
+  view. `read_runs()` leaves ended runs out unless `include_ended=True`, and
+  returns `include_ended` and `hidden_ended`. `make runs` hides them with a
+  count line; `ARGS=--all` shows them with the state `<state>/ended`. `--json`
+  follows the same flag. `READER_SCHEMA` stays 1: keys were added, none
+  changed. `011` calls `read_runs()` as before and gets open runs only.
+- `make run-status` on an ended run says it ended and that the branch was
+  kept, and offers no reply. `make run-reply` refuses an ended run. Messages
+  that met a `MISMATCH` now name `make run-stop`.
+- **`dogfood` `25`'s divergence measure: not built.** `25` phase 1 has no
+  working measure to call yet (no `diverged` finding in `_status_lib.py` or
+  `status.py`). `005` stays a note: when `25` phase 1 lands, its finding
+  should cover open work-start worktrees too, through the local list.
+
+| Check | Result |
+|---|---|
+| end removes the worktree and its local entry, keeps the branch and the run folder, sets `ended_at` | pass offline (`8x`) and live (2.1.332, 2026-11-30) |
+| end refuses a `running` run, and a dirty worktree, and changes nothing | pass offline |
+| ending changes no tracked wrapper file; nothing merged or pushed | pass offline (index, `HEAD`, `git status`, origin's `main`) and live (`git status`) |
+| stop clears a `MISMATCH` to `stopped` | pass offline |
+| stop refuses a run with a live process, and kills nothing | pass offline: a live stub turn, and a process holding the session ID |
+| cleanup by age, list-only by default, never an open or unreadable run | pass offline: default 30, `--days 0`, `config.yml`, a bad value |
+| `make runs` hides ended runs; `--all` and `--json` | pass offline; live (`make runs` hides the ended run) |
+
+The live run (2.1.332, 2026-11-30) ended its run with `make run-end` after
+turn 2. The test deleted the run's transcript and the two
+`~/.claude/projects/` folders of its temp path; the list of project folders
+was the same before and after.
 
 ### 006 — the leader skill gains work start
 
