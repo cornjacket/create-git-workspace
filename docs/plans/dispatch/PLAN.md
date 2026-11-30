@@ -933,10 +933,9 @@ marker. The test deleted the run's transcript and the two
 `~/.claude/projects/` folders of its temp path; the list of project folders
 was the same before and after.
 
-**Not built:** a verb to clear a mismatch. The reader never rewrites
-`status.json`, and the reply refuses a `running` record, so a mismatch run
-stays stuck until someone edits its record. Owner's call (see "Where I left
-off").
+**Not built in `004`:** a verb to clear a mismatch. The reader never rewrites
+`status.json`, and the reply refuses a `running` record. Decision 24 gives
+the verb to `005` (`make run-stop`).
 
 ### 005 — end of run
 
@@ -1275,6 +1274,19 @@ Settled by the user on 2026-10-22 unless marked. One line each.
     turn. So two turns never run on one session, even when two replies
     arrive at once. A mismatch (`running` with no live process) is refused
     too; no verb clears it yet.
+24. **A run folder is kept at the end of a run, marked as ended** (owner,
+    2026-11-30; answers open question 6). Ending a run removes its worktree
+    and its local-list entry, and keeps the branch (decision 19) and the run
+    folder.
+    - `make runs` hides ended runs unless asked (for example `--all`).
+    - A cleanup verb deletes ended run folders older than N days. N is a
+      config value with a default.
+    - **Why:** the turn prompts and replies are the only record of what each
+      turn was told and what it answered. A run folder is small.
+    - **A stuck run gets a verb too** (owner's runs-19 answer). A run left
+      `running` with no live process (`004`'s mismatch) can be cleared to
+      `stopped` (decision 16). The verb checks that no process of the run is
+      alive, and it never kills one.
 
 ## Open questions
 
@@ -1320,8 +1332,10 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
    **Moved to decision 17** (owner, 2026-11-28): read that line from the last
    turn's `result`. `done` gives `finished`; the others, or no block, give
    `waiting`.
-6. **How long does the run directory live?** Delete it with the worktree, or
-   keep logs for debugging until the user clears them.
+6. ~~How long does the run directory live?~~ **Answered by decision 24:**
+   it is kept, marked as ended, until a cleanup verb deletes it after N days.
+   Original question: delete it with the worktree, or keep logs for debugging
+   until the user clears them.
 7. **Does `claudeMdExcludes` through `--settings` hold for `--bg` and for
    `attach`?** It was tested with `claude -p` and `claude -p -r` only. `002`
    launches with `--bg`. Unchecked: whether `--bg` applies it, and whether
