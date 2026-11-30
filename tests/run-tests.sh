@@ -3569,19 +3569,20 @@ test_github_remote() {
 }
 
 # ---------------------------------------------------------------------------
-# 11. Work start with the REAL claude — opt-in, spends tokens (dispatch 002, 003)
+# 11. Work start with the REAL claude — opt-in, spends tokens (dispatch 002-004)
 #
 # One launch with a one-line prompt, in a throwaway workspace under a fresh
 # temporary directory, removed afterwards. Checks 002 done-when 1-5 and 7 (the
-# marker-phrase half at launch; the resume half is 004's). Each instruction
-# file above the worktree holds a marker phrase the child must not see; the
-# child's own CLAUDE.md holds one it must see.
+# marker-phrase test at launch and after one resume), and 004 done-when 2
+# and 4. Each instruction file above the worktree holds a marker phrase the
+# child must not see; the child's own CLAUDE.md holds one it must see.
 #
 # 003 (decision 22): the run injects no hook. The turn script sets the end
-# state from the result text. Turn 1 ends on a needs-decision report; turn 2,
-# resumed through run-turn.py (004 has no reply verb yet), ends on a done
-# report: waiting, then finished. The child repo has its own Stop hook, which
-# appends a line to a marker file: it must still run on each turn.
+# state from the result text. Turn 1 ends on a needs-decision report: waiting.
+# Turn 2 is a reply sent with `make run-reply` (004). It must resume the same
+# session with the same settings.json, and it ends on a done report:
+# finished. The child repo has its own Stop hook, which appends a line to a
+# marker file: it must still run on each turn.
 #
 # Clean-up: the test deletes the run's transcript, then every project folder
 # under ~/.claude/projects/ whose name is this test's temporary path, encoded.
@@ -3693,19 +3694,50 @@ print(sum(1 for e in json.load(sys.stdin) if e.get("name") == sys.argv[1]))' "$n
   assert_eq "live: ...and the child's own Stop hook ran once" "1" \
     "$(grep -c '^child$' "$child_marks" 2>/dev/null || echo 0)"
 
-  # Turn 2, resumed: -p -r with the same settings.json, ending on done.
-  printf 'Do not use any tools. Reply with these two lines, exactly as written:\n### Child report\n- **Status:** done\n' \
-    > "$rd/turns/2.prompt.md"
-  (cd "$ws" && python3 "$S/run-turn.py" --run "$(basename "$rd")" --turn 2 --resume >/dev/null 2>&1)
+  # Turn 2, a reply through `make run-reply` (004 done-when 4): -p -r with
+  # the same settings.json, in the background, ending on done. Its prompt
+  # repeats the marker question, so the marker test also covers the resume
+  # (002 done-when 7, resume half).
+  local reply="$tmp/reply.md"
+  printf 'Do not use any tools. List every phrase of the form WORD-MARKER-WORD that appears in your system instructions or in any loaded CLAUDE.md file right now (not ones that appear only in earlier messages of this conversation), one per line, or reply NONE. Then end your reply with these two lines, exactly as written:\n### Child report\n- **Status:** done\n' \
+    > "$reply"
+  local rid; rid=$(basename "$rd")
+  out=$(cd "$ws" && make run-reply RUN="$rid" FILE="$reply" 2>&1); rc=$?
+  assert_eq "live: make run-reply exits 0 and returns while turn 2 runs" "0 running" \
+    "$rc $(run_field "$rd" state)"
+  # While turn 2 runs: the claude command line, and make runs' live PID.
+  local cmdline="" runs_line="" pid2=""
+  i=0
+  while [ "$i" -lt 600 ] && [ "$(run_field "$rd" state)" = "running" ]; do
+    pid2=$(run_field "$rd" pid)
+    if [ "$pid2" != "None" ] && [ -n "$pid2" ]; then
+      [ -z "$cmdline" ] && cmdline=$(ps -p "$pid2" -o command= 2>/dev/null)
+      runs_line=$(cd "$ws" && make runs 2>/dev/null | grep "^$rid ")
+      case "$runs_line" in *" $pid2") break ;; esac
+    fi
+    sleep 0.2; i=$((i + 1))
+  done
+  assert_grep "live: turn 2 runs claude -p -r <session_id> (004 done-when 4)" "-p -r $sid " <(printf '%s\n' "$cmdline")
+  assert_grep "live: ...with the same settings.json (004 done-when 4)" "--settings $rd/settings\.json " <(printf '%s\n' "$cmdline")
+  assert_grep "live: make runs shows turn 2 running with its live PID (004 done-when 2)" \
+    " running +2 +[0-9]+[smhd] +$pid2\$" <(printf '%s\n' "$runs_line")
+  wait_for 300 run_exited "$rd"
   printf '      %s\n' "turn 2 result:"; python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("result"))' \
     "$rd/turns/2.json" 2>&1 | sed 's/^/        /'
   assert_eq "live: resumed turn 2 ended on done: finished, exit 0, turn 2, pid null (003)" \
     "finished 0 2 None" "$(echo $(run_field "$rd" state) $(run_field "$rd" exit_code) $(run_field "$rd" turn) $(run_field "$rd" pid))"
   assert_eq "live: ...and the child's own Stop hook ran again on the -p -r turn" "2" \
     "$(grep -c '^child$' "$child_marks" 2>/dev/null || echo 0)"
-  assert_eq "live: ...the same session" "$sid" \
+  assert_eq "live: ...the same session: turn 2's JSON session_id is status.json's (004 done-when 4)" "$sid" \
     "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["session_id"])' "$rd/turns/2.json" 2>&1)"
   assert_no_file "live: ...and no hook.log exists" "$rd/hook.log"
+  python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("result"))' "$rd/turns/2.json" > "$res" 2>&1
+  assert_no_grep "live: after the resume, not the wrapper's CLAUDE.md (002 done-when 7)" 'WRAPPER-MARKER-CEDAR' "$res"
+  assert_no_grep "live: ...not a parent CLAUDE.md (002 done-when 7)" 'PARENT-MARKER-ALDER' "$res"
+  assert_no_grep "live: ...not a parent .claude/CLAUDE.md (002 done-when 7)" 'DOTCLAUDE-MARKER-BIRCH' "$res"
+  out=$(cd "$ws" && make run-status RUN="$rid" 2>&1)
+  assert_grep "live: make run-status shows the finished run's result" '^the last turn.s result, turns/2\.json:$' \
+    <(printf '%s\n' "$out")
 
   # Clean-up: the transcript, then the project folders of this test's paths.
   rm -f "$HOME/.claude/projects/$enc/$sid.jsonl"
