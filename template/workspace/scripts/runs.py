@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """List the work-start runs, or show one run (`dispatch` 004).
 
-    runs.py list [--json] [--no-live]       make runs        ARGS="--json"
+    runs.py list [--all] [--json] [--no-live]   make runs    ARGS="--all --json"
     runs.py show <run-id> [--json] [--no-live]   make run-status RUN=<id>
 
 `list` prints one line per run directory under `.workspace/runs/`: run ID,
 repo, task, title, state, turn, age since `updated_at`, and the live PID.
 Runs whose process has exited are listed too; the record is `status.json`,
-not `claude agents` (decision 14).
+not `claude agents` (decision 14). ENDED runs (`make run-end`, decision 24)
+are hidden, with a count, unless `--all` is given; then their STATE reads
+`<state>/ended`.
 
 `show` prints one run's whole record, the live view, the last turn's
 `result` text when the run is `waiting` or `finished` (a waiting run's text
@@ -53,11 +55,18 @@ def pid_cell(v):
     return "-"
 
 
+def state_cell(v, f):
+    return f"{f['state']}/ended" if v["ended"] else f["state"]
+
+
 def print_list(data):
     runs = data["runs"]
+    hidden = data.get("hidden_ended", 0)
     print(live_line(data["live_view"]))
     if not runs:
-        print(f"no runs in {R.RUNS_DIR}")
+        print(f"no open runs in {R.RUNS_DIR}" if hidden else f"no runs in {R.RUNS_DIR}")
+        if hidden:
+            print(f"{hidden} ended run(s) hidden; show them with: make runs ARGS=--all")
         return
     head = ["RUN", "REPO", "TASK", "TITLE", "STATE", "TURN", "AGE", "PID"]
     rows = []
@@ -68,14 +77,16 @@ def print_list(data):
             continue
         f = R.list_fields(v["status"])
         rows.append([v["id"], f["repo"], f["task"], _clip(f["title"], TITLE_WIDTH),
-                     f["state"], str(f["turn"]), RR.format_age(v["age_seconds"]),
+                     state_cell(v, f), str(f["turn"]), RR.format_age(v["age_seconds"]),
                      pid_cell(v)])
     widths = [max(len(r[i]) for r in rows + [head]) for i in range(len(head))]
     for r in [head] + rows:
         print("  ".join(c.ljust(w) for c, w in zip(r, widths)).rstrip())
     for v in runs:
         if v["note"] and v["mismatch"]:
-            print(f"{v['id']}: {v['note']}")
+            print(f"{v['id']}: {v['note']}; clear it with: make run-stop RUN={v['id']}")
+    if hidden:
+        print(f"{hidden} ended run(s) hidden; show them with: make runs ARGS=--all")
 
 
 def print_show(v):
@@ -92,6 +103,9 @@ def print_show(v):
         print(f"  {n.ljust(width)}  {v['status'][n]}")
     print(f"  {'age'.ljust(width)}  {RR.format_age(v['age_seconds'])} since updated_at")
     print()
+    if v["ended"]:
+        print(f"ended: yes, at {v['ended_at']}. The worktree was removed; the "
+              f"branch {R.branch_of(v['status'])} was kept.")
     if v["live"] is not None:
         how = v["live"]["source"]
         extra = f", {v['live']['status']}" if v["live"]["status"] else ""
@@ -116,9 +130,16 @@ def print_show(v):
     print("turn files:")
     for t in v["turn_files"]:
         print(f"  {t['turn']:>3}  {t['kind']:<6}  {t['path']}")
-    if state == R.WAITING:
+    if v["ended"]:
+        return
+    if v["mismatch"]:
+        print()
+        print(f"clear the stuck record with: make run-stop RUN={v['id']}")
+    elif state == R.WAITING:
         print()
         print(f"reply with: make run-reply RUN={v['id']} FILE=<reply.md>")
+    if state != R.RUNNING:
+        print(f"end the run (after the merge) with: make run-end RUN={v['id']}")
 
 
 def main(argv=None):
@@ -128,12 +149,14 @@ def main(argv=None):
         p = sub.add_parser(name)
         if name == "show":
             p.add_argument("run", metavar="RUN_ID")
+        if name == "list":
+            p.add_argument("--all", action="store_true", help="include ended runs")
         p.add_argument("--json", action="store_true", help="machine-readable output")
         p.add_argument("--no-live", action="store_true", help="skip `claude agents`")
     a = ap.parse_args(argv)
     live = not a.no_live
     if a.cmd == "list":
-        data = RR.read_runs(live=live)
+        data = RR.read_runs(live=live, include_ended=a.all)
         if a.json:
             sys.stdout.write(RR.to_json(data))
         else:

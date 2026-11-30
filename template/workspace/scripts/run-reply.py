@@ -13,10 +13,11 @@ What it does, for a run whose last turn was `n`:
   1. Takes the run's lock (`_runs_lib.run_locked`), then refuses, with a
      non-zero exit and nothing written or started, if:
        - the run has no directory or no valid status.json;
+       - the run has ended (`make run-end`, decision 24);
        - the state is `running` (open question 12: never two turns on one
          session). That includes a MISMATCH: a `running` record whose
-         process is gone. `make run-status` shows it; this verb does not
-         clear it;
+         process is gone. `make run-status` shows it; `make run-stop`
+         clears it;
        - the run's worktree folder is gone;
        - `claude` is not on PATH;
        - the reply is empty.
@@ -73,13 +74,17 @@ def reply(rid, text, runs_dir=None):
             raise Refused(f"run {rid} has no {R.STATUS_FILE}") from None
         except (R.RunStatusError, OSError) as e:
             raise Refused(str(e)) from None
+        if R.is_ended(status):
+            raise Refused(f"run {rid} has ended; its worktree is gone. "
+                          "Start a new run to continue the work")
         if R.state_of(status) == R.RUNNING:
             pid = R.pid_of(status)
             raise Refused(
                 f"run {rid} is running (turn {R.turn_of(status)}"
                 + (f", PID {pid}" if pid is not None else "") +
                 "). Wait for the turn to end. If `make run-status` shows a "
-                "MISMATCH, the turn script died; this verb does not clear it")
+                "MISMATCH, the turn script died; clear it with "
+                f"`make run-stop RUN={rid}`")
         worktree = R.turn_launch(status)[0]
         if not Path(worktree).is_dir():
             raise Refused(f"the run's worktree {worktree} is gone; "

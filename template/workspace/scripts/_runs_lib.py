@@ -42,8 +42,8 @@ and `guard.sh` read it; nothing that reads the committed `repos.yml`
 It is a second file, not the run's `status.json`, for three reasons:
 
   * `make add-worktree` can make a worktree with no run, so no status.json;
-  * a run's record outlives its worktree (open question 6), and status.json has
-    no field that says the worktree was removed;
+  * a run's record outlives its worktree (decision 24). `ended_at` says the
+    run ended, but a worktree can also go without a run ending;
   * the worktree exists before the launch writes status.json.
 
 An entry holds what a reader needs to treat it like a `type: worktree` entry
@@ -70,9 +70,16 @@ STATUS_FILE = "status.json"
 SETTINGS_FILE = "settings.json"
 TURNS_DIR = "turns"
 
-# Version 2 (the Stop hook's `hook_turn` / `hook_at`) was withdrawn by plan
-# decision 22 before any workspace ran it, so the schema is 1 again.
-SCHEMA_VERSION = 1
+# Versions:
+#   1  the launch schema (`001`).
+#   2  the Stop hook's `hook_turn` / `hook_at`. Withdrawn by plan decision 22
+#      before any workspace ran it. Never reused, so a stray v2 file is an
+#      error, not a misread.
+#   3  adds `ended_at` (`005`, decision 24). A v1 record is read as v3 with
+#      `ended_at: null` (`_upgrade`); the next write stores it as v3. An older
+#      reader refuses a v3 file rather than show an ended run as open.
+SCHEMA_VERSION = 3
+_UPGRADABLE = (1,)
 
 # The run states. `001` reserves the names; the writers set them.
 #   running   a turn process is live.
@@ -105,6 +112,7 @@ FIELDS = (
     ("result_file",  _STR,  True),    # turn exit: turns/<n>.json of the last turn
     ("started_at",   _STR,  False),   # at launch: ISO 8601
     ("updated_at",   _STR,  False),   # every write: ISO 8601
+    ("ended_at",     _STR,  True),    # run end (`005`): ISO 8601; null while open
 )
 FIELD_NAMES = tuple(f[0] for f in FIELDS)
 
@@ -185,6 +193,7 @@ def new_status(*, repo, task, title, worktree, branch, session_id, turn=1,
         "result_file": None,
         "started_at": t,
         "updated_at": t,
+        "ended_at": None,
     }
 
 
@@ -308,6 +317,60 @@ def updated_at_of(status):
 def result_file_of(status):
     """`turns/<n>.json` of the last exited turn, or None while one runs."""
     return validate(status)["result_file"]
+
+
+def ended_at_of(status):
+    """`ended_at` as an aware datetime, or None for an open run."""
+    v = validate(status)["ended_at"]
+    return datetime.fromisoformat(v) if v is not None else None
+
+
+def is_ended(status):
+    """True once the run has ended (`005`, decision 24)."""
+    return ended_at_of(status) is not None
+
+
+def branch_of(status):
+    """The run's branch. Ending a run keeps it (decision 19)."""
+    return validate(status)["branch"]
+
+
+# ---------------------------------------------------------------------------
+# The end of a run (`005`, decision 24). `ended` is a FIELD, not a state:
+# `011` gap 1 fixes the state names at running/waiting/finished/stopped, and
+# `state` keeps saying how the last turn ended. An ended run is never
+# `running`: the end verb refuses one.
+# ---------------------------------------------------------------------------
+# How long an ended run's folder is kept before `make runs-clean` may delete
+# it. The workspace's `config.yml` can set RETENTION_CONFIG_KEY; this is the
+# default when it does not.
+RETENTION_DAYS_DEFAULT = 30
+RETENTION_CONFIG_KEY = "run_retention_days"
+
+
+def mark_ended(rdir):
+    """Set `ended_at` to now. Refuses a `running` record. Returns the record."""
+    status = read_status(rdir)
+    if status["state"] == RUNNING:
+        raise RunStatusError("a running run cannot be marked ended")
+    status.update(ended_at=now_iso())
+    write_status(rdir, status)
+    return status
+
+
+def mark_stopped(rdir):
+    """Clear a stuck run: `running` -> `stopped`, `pid: null` (decision 16).
+
+    For a record whose turn script died without its exit write (`004`'s
+    mismatch). The exit code is not known, so `exit_code` stays null, and
+    there is no result file to name. The caller checks that no process of
+    the run is alive first; this function kills nothing. Returns the record."""
+    status = read_status(rdir)
+    if status["state"] != RUNNING:
+        raise RunStatusError(f"the run is {status['state']}, not running")
+    status.update(state=STOPPED, pid=None)
+    write_status(rdir, status)
+    return status
 
 
 # The report block's `Status:` values (plan decision 17).
@@ -453,14 +516,24 @@ def run_locked(rdir):
             fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
+def _upgrade(data):
+    """A v1 record as v3: `ended_at: null`. Anything else is returned as is."""
+    if isinstance(data, dict) and data.get("schema") in _UPGRADABLE \
+            and "ended_at" not in data:
+        return dict(data, schema=SCHEMA_VERSION, ended_at=None)
+    return data
+
+
 def read_status(rdir):
-    """Read and validate `<rdir>/status.json`. Raises RunStatusError if invalid."""
+    """Read and validate `<rdir>/status.json`. Raises RunStatusError if invalid.
+
+    A v1 record is upgraded in memory (`_upgrade`); the file is not rewritten."""
     p = Path(rdir) / STATUS_FILE
     try:
         data = json.loads(p.read_text())
     except json.JSONDecodeError as e:
         raise RunStatusError(f"{p}: not valid JSON: {e}") from None
-    return validate(data)
+    return validate(_upgrade(data))
 
 
 # ---------------------------------------------------------------------------
@@ -556,6 +629,11 @@ def add_worktree(*, name, path, branch, parent_repo_path, run=None, runs_dir=Non
                     f"worktree '{e['name']}' at {e['path']} is already listed")
         _write_worktrees(folder, entries + [entry])
     return entry
+
+
+def worktrees_of_run(rid, runs_dir=None):
+    """The listed entries whose `run` is `rid` (one, for a run start-work made)."""
+    return [e for e in read_worktrees(runs_dir) if e["run"] == rid]
 
 
 def remove_worktree(name, runs_dir=None):

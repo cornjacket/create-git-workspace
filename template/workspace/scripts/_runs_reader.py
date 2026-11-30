@@ -1,7 +1,9 @@
 """The run reader: every run's record, plus the live view (`dispatch` 004).
 
-    read_runs()          every run directory under .workspace/runs/, as views
+    read_runs()          every open run under .workspace/runs/, as views;
+                         `include_ended=True` adds the ended ones
     read_run(rid)        one run, with the last turn's result text and files
+    run_processes(...)   the live processes of one run, for `make run-stop`
 
 `make runs`, `make run-status` and `make run-reply` use it, and `011` (the
 watch view and the `launchd` push alert, decision 21) reuses it as is: one
@@ -27,6 +29,12 @@ record and the live view disagree. It reports the disagreement instead:
     less than STARTING_GRACE seconds ago. The launch and a reply write
     `running` just before the turn script starts and records the PID, so a
     reader can catch that moment. It is not a mismatch.
+
+ENDED RUNS (`005`, decision 24). Ending a run removes its worktree and sets
+`ended_at`; the folder stays. `read_runs` leaves ended runs out unless
+`include_ended=True`, and counts them in `hidden_ended`. Each view carries
+`ended` and `ended_at`, so a caller that asks for all can tell them apart. An
+unreadable record is never hidden: nothing says it ended.
 
 NO `claude` ON PATH. The reader still works from the files. The live view is
 marked unavailable, with the reason, and no run is called a mismatch on the
@@ -138,7 +146,8 @@ def view_run(rdir, entries, live_error=None, now=None):
     now = now or datetime.now(timezone.utc)
     v = {"id": rdir.name, "dir": str(rdir), "status": None, "error": None,
          "age_seconds": None, "live": None, "running_now": False,
-         "mismatch": False, "starting": False, "note": None}
+         "mismatch": False, "starting": False, "note": None,
+         "ended": False, "ended_at": None}
     try:
         status = R.read_status(rdir)
     except FileNotFoundError:
@@ -149,6 +158,9 @@ def view_run(rdir, entries, live_error=None, now=None):
         return v
     v["status"] = status
     v["age_seconds"] = _age_seconds(status, now)
+    ended_at = R.ended_at_of(status)
+    v["ended"] = ended_at is not None
+    v["ended_at"] = ended_at.isoformat() if ended_at is not None else None
 
     entry = match_live(status, entries)
     pid = R.pid_of(status)
@@ -183,17 +195,51 @@ def run_ids(runs_dir=None):
                   if p.is_dir() and not p.name.startswith("."))
 
 
-def read_runs(runs_dir=None, live=True, now=None):
-    """Every run, with the live view. The reader behind `make runs` and `011`.
+def read_runs(runs_dir=None, live=True, now=None, include_ended=False):
+    """Every open run, with the live view. The reader behind `make runs` and `011`.
 
-    Returns {"live_view": {"available", "error"}, "runs": [view, ...]}.
+    Returns {"live_view": {"available", "error"}, "runs": [view, ...],
+    "include_ended": bool, "hidden_ended": n}. Ended runs are left out and
+    counted in `hidden_ended` unless `include_ended` (decision 24).
     `live=False` skips `claude agents` (the PID check still runs)."""
     entries, error = live_view() if live else (None, "not asked for")
     now = now or datetime.now(timezone.utc)
     runs = [view_run(R.run_dir(rid, runs_dir), entries, error, now)
             for rid in run_ids(runs_dir)]
+    shown = runs if include_ended else [v for v in runs if not v["ended"]]
     return {"live_view": {"available": entries is not None, "error": error},
-            "runs": runs}
+            "runs": shown, "include_ended": include_ended,
+            "hidden_ended": len(runs) - len(shown)}
+
+
+def run_processes(rid, status):
+    """[(pid, command)] of every live process that belongs to run `rid`.
+
+    A process belongs to the run if its command line holds the run's session
+    ID (a `claude -p` turn), or names `run-turn.py` with `--run <rid>` (the
+    turn script). The calling process is skipped. Raises OSError if `ps`
+    cannot be read: a caller that must prove no process is alive cannot
+    treat "no answer" as "none"."""
+    _name, session_id = R.live_keys(status)
+    r = subprocess.run(["ps", "-A", "-o", "pid=,command="], capture_output=True,
+                       text=True, timeout=10)
+    if r.returncode != 0:
+        raise OSError(f"`ps` failed: {r.stderr.strip() or r.returncode}")
+    out = []
+    for line in r.stdout.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) != 2 or not parts[0].isdigit():
+            continue
+        pid, cmd = int(parts[0]), parts[1]
+        if pid == os.getpid():
+            continue
+        argv = cmd.split()
+        turn_script = any(a.endswith("run-turn.py") for a in argv) and any(
+            argv[i] == "--run" and i + 1 < len(argv) and argv[i + 1] == rid
+            for i in range(len(argv)))
+        if session_id in cmd or turn_script:
+            out.append((pid, cmd))
+    return out
 
 
 def turn_files(rdir, status):
@@ -235,5 +281,7 @@ def to_json(data):
 
     Each run is {id, dir, status (the whole record, or null), error,
     age_seconds, live {source, pid, status} or null, running_now, mismatch,
-    starting, note}; `read_run` adds result_text and turn_files."""
+    starting, note, ended, ended_at}; `read_run` adds result_text and
+    turn_files. `read_runs` output also has include_ended and hidden_ended.
+    These keys were added without a READER_SCHEMA bump: no key changed."""
     return json.dumps(dict(data, reader_schema=READER_SCHEMA), indent=2) + "\n"

@@ -81,9 +81,12 @@ EXPECTED_TRACKED="\
 .workspace/scripts/replan.sh
 .workspace/scripts/routine-registered.py
 .workspace/scripts/routine-sync.py
+.workspace/scripts/run-end.py
 .workspace/scripts/run-reply.py
+.workspace/scripts/run-stop.py
 .workspace/scripts/run-turn.py
 .workspace/scripts/run.py
+.workspace/scripts/runs-clean.py
 .workspace/scripts/runs.py
 .workspace/scripts/start-work.py
 .workspace/scripts/status.py
@@ -2382,16 +2385,34 @@ PY
   got=$(printf '%s' "$out" | python3 -c 'import json,sys; print(" ".join(sorted(json.load(sys.stdin))))' 2>&1)
   # The field list from the plan's 001 table, typed out here on purpose: the
   # test checks the code against the plan, not the code against itself.
-  want="branch exit_code name pid repo result_file schema session_id started_at state task title turn updated_at worktree"
+  want="branch ended_at exit_code name pid repo result_file schema session_id started_at state task title turn updated_at worktree"
   assert_eq "read-back has every schema field and no other" "$want" "$got"
   got=$(printf '%s' "$out" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 print(d["schema"], d["state"], d["turn"], d["pid"], d["exit_code"], d["result_file"], d["name"])' 2>&1)
   assert_eq "read-back holds the exit record" \
-    "1 stopped 1 None 1 turns/1.json child:childrepo:31" "$got"
+    "3 stopped 1 None 1 turns/1.json child:childrepo:31" "$got"
   assert_empty "an atomic write leaves no temporary file" \
     "$(find "$rd" -maxdepth 1 -name '.status.*' 2>/dev/null)"
+
+  # Schema 3 (005) added ended_at. A v1 record reads as v3 with ended_at
+  # null, and the read does not rewrite the file. A withdrawn v2 is refused.
+  local v1_rd="$SANDBOX/runs-v1"; mkdir -p "$v1_rd"
+  python3 - "$rd/status.json" "$v1_rd/status.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d.pop("ended_at"); d["schema"] = 1
+open(sys.argv[2], "w").write(json.dumps(d))
+PY
+  local v1_hash; v1_hash=$(file_hash "$v1_rd/status.json")
+  assert_eq "a schema-1 record reads as schema 3, not ended" "3 None False" \
+    "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; s = R.read_status(sys.argv[2]); print(s["schema"], s["ended_at"], R.is_ended(s))' \
+       "$ws/.workspace/scripts" "$v1_rd" 2>&1)"
+  assert_eq "...and the read leaves the file as it was" "$v1_hash" "$(file_hash "$v1_rd/status.json")"
+  sed -i.bak 's/"schema": 1/"schema": 2/' "$v1_rd/status.json"; rm -f "$v1_rd/status.json.bak"
+  assert_fails "read_status refuses the withdrawn schema 2" \
+    python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; R.read_status(sys.argv[2])' \
+    "$ws/.workspace/scripts" "$v1_rd"
 
   # The reader refuses a record that does not match the schema.
   local bad_rd="$SANDBOX/runs-bad"; mkdir -p "$bad_rd"
@@ -3117,8 +3138,8 @@ PY
 
   turn_run "$(printf "$report" done)"
   assert_eq "a done report: finished, exit 0, pid null" "finished 0 1 None" "$(fields)"
-  assert_succeeds "...and the record is valid, schema 1" python3 -c \
-    'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; assert R.read_status(sys.argv[2])["schema"] == 1' \
+  assert_succeeds "...and the record is valid, schema 3" python3 -c \
+    'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; assert R.read_status(sys.argv[2])["schema"] == 3' \
     "$S" "$runs/$id"
   turn_run "$(printf "$report" blocked)"
   assert_eq "a blocked report on a resumed turn: waiting" "waiting 0 2 None" "$(fields)"
@@ -3438,6 +3459,218 @@ print(" ".join(e["argv"][:e["argv"].index("--")])); print(e["cwd"])' "$log" 2>&1
 }
 
 # ---------------------------------------------------------------------------
+# 8x. End of run, stuck runs, and cleanup (dispatch 005, decision 24)
+#
+# run-end.py removes a run's worktree through remove-worktree.py (dirty
+# refused, branch kept) and sets `ended_at`; the run folder stays. run-stop.py
+# clears a MISMATCH to `stopped` and never kills anything. runs-clean.py
+# deletes ended folders past the retention period, and only lists without
+# --yes. `claude` is the 8w STUB.
+# ---------------------------------------------------------------------------
+test_run_end() {
+  section "8x. End of run, stuck runs, and cleanup (dispatch 005)"
+  local ws; ws=$(new_ws ws-end)
+  local S="$ws/.workspace/scripts" runs="$ws/.workspace/runs"
+  local bare="$SANDBOX/origin-end.git"
+  bare_origin "$bare"
+  python3 "$S/add-repo.py" "$bare" --name alpha >/dev/null 2>&1
+  git -C "$ws/alpha" add -A
+  git -C "$ws/alpha" -c user.email="$TEST_AUTHOR" -c user.name=Dev \
+    commit -qm "docs(claude): commit-discipline kernel"
+  git -C "$ws/alpha" push -q origin main
+  git -C "$ws" add -A
+  git -C "$ws" -c user.email="$TEST_AUTHOR" -c user.name=Dev commit -qm "workspace: add alpha"
+  local head0; head0=$(git -C "$ws" rev-parse HEAD)
+
+  local stub="$SANDBOX/end-stub-bin"; write_dispatch_stub "$stub"
+  local gate="$SANDBOX/end-stub.gate"; rm -f "$gate"
+  local done_reply; done_reply=$(printf 'Done.\n\n### Child report\n- **Status:** done')
+  local day; day=$(python3 -c 'import datetime; print(datetime.date.today().isoformat())')
+  local R1="$day-alpha-41" R2="$day-alpha-42" R3="$day-alpha-43"
+  local out rc h0
+
+  launch() { # launch <task> [env...]
+    local task=$1; shift
+    (cd "$ws" && env PATH="$stub:$PATH" STUB_REPLY="$done_reply" "$@" \
+       python3 "$S/start-work.py" alpha "$task" --title "Task $task" --prompt "go" >/dev/null 2>&1)
+  }
+  launch 41; launch 42
+  launch 43 STUB_GATE="$gate"
+  wait_for 10 run_not_running "$runs/$R1"; wait_for 10 run_not_running "$runs/$R2"
+  wait_for 10 run_has_pid "$runs/$R3"
+  assert_eq "fixture: two finished runs and one held running" "finished finished running" \
+    "$(echo $(run_field "$runs/$R1" state) $(run_field "$runs/$R2" state) $(run_field "$runs/$R3" state))"
+  assert_eq "fixture: new records are schema 3, not ended" "3 None" \
+    "$(echo $(run_field "$runs/$R1" schema) $(run_field "$runs/$R1" ended_at))"
+
+  # --- run-end refusals: non-zero, nothing changed ---
+  h0=$(file_hash "$runs/$R3/status.json")
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-end RUN=$R3 2>&1); rc=$?
+  if [ "$rc" -ne 0 ]; then ok "run-end on a running run exits non-zero"; else bad "run-end on a running run exits non-zero" "$out"; fi
+  assert_grep "...and says why" 'refused: run .* is running' <(printf '%s\n' "$out")
+  assert_eq "...and changes nothing in the record" "$h0" "$(file_hash "$runs/$R3/status.json")"
+  assert_file "...or the worktree" "$ws/alpha-work-43/.git"
+
+  # run-stop on a run with a live process is refused, and kills nothing.
+  local pid3; pid3=$(run_field "$runs/$R3" pid)
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-stop RUN=$R3 2>&1); rc=$?
+  if [ "$rc" -ne 0 ]; then ok "run-stop on a live run exits non-zero"; else bad "run-stop on a live run exits non-zero" "$out"; fi
+  assert_grep "...and says it never kills" 'never kills' <(printf '%s\n' "$out")
+  assert_succeeds "...and the turn's process is still alive" kill -0 "$pid3"
+  assert_eq "...and the record still says running" "running $h0" \
+    "$(run_field "$runs/$R3" state) $(file_hash "$runs/$R3/status.json")"
+  touch "$gate"; wait_for 10 run_not_running "$runs/$R3"; rm -f "$gate"
+
+  printf 'scratch\n' > "$ws/alpha-work-42/scratch.txt"
+  h0=$(file_hash "$runs/$R2/status.json")
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-end RUN=$R2 2>&1); rc=$?
+  if [ "$rc" -ne 0 ]; then ok "run-end with a dirty worktree exits non-zero"; else bad "run-end with a dirty worktree exits non-zero" "$out"; fi
+  assert_grep "...remove-worktree says dirty" 'dirty' <(printf '%s\n' "$out")
+  assert_eq "...the record is not marked ended" "$h0" "$(file_hash "$runs/$R2/status.json")"
+  assert_file "...the worktree stays" "$ws/alpha-work-42/scratch.txt"
+  assert_grep "...and so does its local entry" '"name": "alpha-work-42"' "$runs/worktrees.json"
+  rm -f "$ws/alpha-work-42/scratch.txt"
+  assert_fails "run-end refuses an unknown run" sh -c "cd '$ws' && make run-end RUN=2026-01-01-alpha-zz"
+  assert_fails "run-end refuses no RUN" sh -c "cd '$ws' && make run-end"
+
+  # --- run-end: the worktree goes, the branch and the folder stay ---
+  local tracked0; tracked0=$(git -C "$ws" ls-files -s | file_hash /dev/stdin)
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-end RUN=$R1 2>&1); rc=$?
+  printf '%s\n' "$out" | sed 's/^/      /'
+  assert_eq "make run-end exits 0" "0" "$rc"
+  assert_no_file "the worktree folder is removed" "$ws/alpha-work-41"
+  assert_no_grep "...its local entry is gone" '"name": "alpha-work-41"' "$runs/worktrees.json"
+  assert_grep "...the other runs' entries stay" '"name": "alpha-work-42"' "$runs/worktrees.json"
+  assert_succeeds "...the branch is kept in the parent repo" git -C "$ws/alpha" rev-parse --verify -q refs/heads/work/41
+  assert_file "...the run folder is kept, with its turn files" "$runs/$R1/turns/1.prompt.md"
+  assert_eq "the record keeps its state and gets ended_at" "finished True" \
+    "$(run_field "$runs/$R1" state) $([ "$(run_field "$runs/$R1" ended_at)" != None ] && echo True || echo False)"
+  assert_empty "ending a run changes no tracked wrapper file (decision 20)" "$(git -C "$ws" status --porcelain)"
+  assert_eq "...the index and HEAD are as they were" "$tracked0 $head0" \
+    "$(git -C "$ws" ls-files -s | file_hash /dev/stdin) $(git -C "$ws" rev-parse HEAD)"
+  assert_eq "...and nothing was merged into main or pushed (decision 3)" \
+    "$(git -C "$ws/alpha" rev-parse origin/main) $(git -C "$ws/alpha" rev-parse origin/main) False" \
+    "$(git -C "$bare" rev-parse main) $(git -C "$ws/alpha" rev-parse main) $(git -C "$bare" rev-parse -q --verify refs/heads/work/41 >/dev/null && echo True || echo False)"
+  h0=$(file_hash "$runs/$R1/status.json")
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-end RUN=$R1 2>&1); rc=$?
+  assert_eq "a second run-end exits 0 and changes nothing" "0 $h0" "$rc $(file_hash "$runs/$R1/status.json")"
+  assert_grep "...and says it already ended" 'already ended' <(printf '%s\n' "$out")
+  printf 'more\n' > "$SANDBOX/end-reply.md"
+  assert_fails "run-reply refuses an ended run" \
+    sh -c "cd '$ws' && PATH='$stub:$PATH' make run-reply RUN=$R1 FILE='$SANDBOX/end-reply.md'"
+  assert_no_file "...and writes no turn 2 prompt" "$runs/$R1/turns/2.prompt.md"
+
+  # --- make runs hides ended runs unless --all ---
+  out=$(cd "$ws" && PATH="$stub:$PATH" make runs 2>&1)
+  printf '%s\n' "$out" | sed 's/^/      /'
+  assert_no_grep "make runs hides the ended run" "^$R1 " <(printf '%s\n' "$out")
+  assert_grep "...lists the open ones" "^$R2 +alpha +42 .* finished " <(printf '%s\n' "$out")
+  assert_grep "...and says how many are hidden" '^1 ended run\(s\) hidden; show them with: make runs ARGS=--all$' <(printf '%s\n' "$out")
+  out=$(cd "$ws" && PATH="$stub:$PATH" make runs ARGS=--all 2>&1)
+  assert_grep "make runs ARGS=--all shows it, marked ended" "^$R1 +alpha +41 .* finished/ended +1 " <(printf '%s\n' "$out")
+  out=$(cd "$ws" && PATH="$stub:$PATH" make runs ARGS=--json 2>&1)
+  assert_eq "--json hides it and counts it" "False 1 False" \
+    "$(printf '%s' "$out" | python3 -c '
+import json, sys; d = json.load(sys.stdin)
+print(any(r["id"] == sys.argv[1] for r in d["runs"]), d["hidden_ended"], d["include_ended"])' "$R1" 2>&1)"
+  out=$(cd "$ws" && PATH="$stub:$PATH" make runs ARGS="--all --json" 2>&1)
+  assert_eq "--all --json shows it, with ended and ended_at" "True 0 True" \
+    "$(printf '%s' "$out" | python3 -c '
+import json, sys; d = json.load(sys.stdin)
+r = [r for r in d["runs"] if r["id"] == sys.argv[1]][0]
+print(d["include_ended"], d["hidden_ended"], r["ended"] and r["ended_at"] is not None)' "$R1" 2>&1)"
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-status RUN=$R1 2>&1)
+  assert_grep "make run-status says the run ended and the branch was kept" '^ended: yes, at .* the branch work/41 was kept\.$' <(printf '%s\n' "$out")
+  assert_no_grep "...and offers no reply" 'reply with:' <(printf '%s\n' "$out")
+
+  # --- run-stop clears a MISMATCH, refuses a live process, kills nothing ---
+  local M="$day-alpha-51" L="$day-alpha-52"
+  mkstuck() { # mkstuck <id> <task>: a running record with a dead PID; prints the session ID
+    mkdir -p "$runs/$1/turns" "$SANDBOX/end-wt-$2"
+    python3 - "$S" "$runs/$1" "$2" "$SANDBOX/end-wt-$2" <<'PY'
+import os, sys, uuid; sys.path.insert(0, sys.argv[1]); import _runs_lib as R
+sid = str(uuid.uuid4())
+R.write_status(sys.argv[2], R.new_status(repo="alpha", task=sys.argv[3], title="Stuck",
+    worktree=sys.argv[4], branch="work/" + sys.argv[3], session_id=sid))
+R.turn_started(sys.argv[2], 1, os.getpid())  # this process exits now: a dead PID
+print(sid)
+PY
+  }
+  mkstuck $M 51 >/dev/null
+  local sidL; sidL=$(mkstuck $L 52)
+  out=$(cd "$ws" && PATH="$stub:$PATH" make runs 2>&1)
+  assert_grep "fixture: the stuck run is a MISMATCH, with the clearing verb named" \
+    "^$M: mismatch: .*make run-stop RUN=$M$" <(printf '%s\n' "$out")
+  # A process whose command line holds L's session ID: the turn is still alive.
+  python3 -c 'import time; time.sleep(60)' "$sidL" >/dev/null 2>&1 &
+  local alive=$!
+  wait_for 5 sh -c "ps -p $alive -o command= | grep -q '$sidL'"
+  h0=$(file_hash "$runs/$L/status.json")
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-stop RUN=$L 2>&1); rc=$?
+  if [ "$rc" -ne 0 ]; then ok "run-stop with a live process of the run exits non-zero"; else bad "run-stop with a live process of the run exits non-zero" "$out"; fi
+  assert_grep "...names the process" "still alive \(PID $alive" <(printf '%s\n' "$out")
+  assert_eq "...leaves the record as it was" "$h0" "$(file_hash "$runs/$L/status.json")"
+  assert_succeeds "...and kills nothing" kill -0 "$alive"
+  kill "$alive" 2>/dev/null; wait "$alive" 2>/dev/null
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-stop RUN=$M 2>&1); rc=$?
+  printf '%s\n' "$out" | sed 's/^/      /'
+  assert_eq "make run-stop on a mismatch exits 0" "0" "$rc"
+  assert_eq "...the record says stopped, pid null, exit code unknown (decision 16)" "stopped None None 1" \
+    "$(echo $(run_field "$runs/$M" state) $(run_field "$runs/$M" pid) $(run_field "$runs/$M" exit_code) $(run_field "$runs/$M" turn))"
+  out=$(cd "$ws" && PATH="$stub:$PATH" make runs 2>&1)
+  assert_no_grep "...and make runs no longer shows it as a mismatch" "^$M .*MISMATCH" <(printf '%s\n' "$out")
+  assert_fails "run-stop refuses a run that is not running" sh -c "cd '$ws' && PATH='$stub:$PATH' make run-stop RUN=$M"
+  assert_fails "run-stop refuses no RUN" sh -c "cd '$ws' && make run-stop"
+  # M has no listed worktree. With its folder still on disk, run-end refuses;
+  # once the folder is gone, it ends the run with nothing to remove.
+  assert_fails "run-end refuses an unlisted worktree that is still on disk" \
+    sh -c "cd '$ws' && PATH='$stub:$PATH' make run-end RUN=$M"
+  rmdir "$SANDBOX/end-wt-51"
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-end RUN=$M 2>&1); rc=$?
+  assert_eq "...and ends it once the folder is gone" "0 stopped" "$rc $(run_field "$runs/$M" state)"
+
+  # --- runs-clean: ended folders past retention only; lists unless --yes ---
+  (cd "$ws" && PATH="$stub:$PATH" make run-end RUN=$R2 >/dev/null 2>&1)
+  python3 - "$runs/$R2/status.json" <<'PY'
+import json, sys, datetime
+d = json.load(open(sys.argv[1]))
+d["ended_at"] = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=40)).replace(microsecond=0).isoformat()
+open(sys.argv[1], "w").write(json.dumps(d, indent=2))
+PY
+  local F="$day-alpha-99"; mkdir -p "$runs/$F"; printf 'not json\n' > "$runs/$F/status.json"
+  out=$(cd "$ws" && make runs-clean 2>&1); rc=$?
+  printf '%s\n' "$out" | sed 's/^/      /'
+  assert_eq "make runs-clean (no --yes) exits 0" "0" "$rc"
+  assert_grep "...uses the default retention, 30 days" 'retention: 30 day\(s\) \(default\); listing only' <(printf '%s\n' "$out")
+  assert_grep "...lists the run that ended 40 days ago" "would delete +$R2 " <(printf '%s\n' "$out")
+  assert_no_grep "...not the one that ended today" "would delete +$R1 " <(printf '%s\n' "$out")
+  assert_grep "...reports an unreadable record as kept" "keep +$F +\(unreadable" <(printf '%s\n' "$out")
+  assert_file "...and deletes nothing" "$runs/$R2/status.json"
+  out=$(cd "$ws" && make runs-clean ARGS=--yes 2>&1); rc=$?
+  assert_eq "make runs-clean ARGS=--yes exits 0" "0" "$rc"
+  assert_no_file "...deletes the old ended run's folder" "$runs/$R2"
+  assert_file "...keeps the run that ended today" "$runs/$R1/status.json"
+  assert_file "...keeps an open run" "$runs/$R3/status.json"
+  assert_file "...and never deletes an unreadable record" "$runs/$F/status.json"
+  out=$(cd "$ws" && make runs-clean ARGS="--days 0" 2>&1)
+  assert_grep "--days 0 lists every ended run" "would delete +$R1 " <(printf '%s\n' "$out")
+  assert_no_grep "...but never an open one" "would delete +$R3 " <(printf '%s\n' "$out")
+  assert_fails "runs-clean refuses a negative --days" sh -c "cd '$ws' && make runs-clean ARGS='--days -1'"
+  rm -f "${runs:?}/${F:?}/status.json"; rmdir "${runs:?}/${F:?}"
+  assert_empty "end, stop and clean leave no temporary file" "$(find "$runs" -name '.*.tmp')"
+  assert_empty "...and the wrapper's git status is clean" "$(git -C "$ws" status --porcelain)"
+
+  # The retention comes from config.yml when it sets run_retention_days.
+  printf 'run_retention_days: 0\n' >> "$ws/.workspace/config.yml"
+  out=$(cd "$ws" && make runs-clean 2>&1)
+  assert_grep "run_retention_days in config.yml sets the retention" 'retention: 0 day\(s\) \(config.yml\)' <(printf '%s\n' "$out")
+  git -C "$ws" checkout -q -- .workspace/config.yml
+  printf 'run_retention_days: soon\n' >> "$ws/.workspace/config.yml"
+  assert_fails "...and a value that is not a number of days is refused" sh -c "cd '$ws' && make runs-clean"
+  git -C "$ws" checkout -q -- .workspace/config.yml
+}
+
+# ---------------------------------------------------------------------------
 # 9. Push round-trip against a LOCAL bare remote (no network)
 # ---------------------------------------------------------------------------
 test_local_remote() {
@@ -3588,6 +3821,9 @@ test_github_remote() {
 # session with the same settings.json, and it ends on a done report:
 # finished. The child repo has its own Stop hook, which appends a line to a
 # marker file: it must still run on each turn.
+#
+# 005: after turn 2, `make run-end` ends the run. The worktree and its local
+# entry go; the branch and the run folder stay.
 #
 # Clean-up: the test deletes the run's transcript, then every project folder
 # under ~/.claude/projects/ whose name is this test's temporary path, encoded.
@@ -3744,6 +3980,21 @@ print(sum(1 for e in json.load(sys.stdin) if e.get("name") == sys.argv[1]))' "$n
   assert_grep "live: make run-status shows the finished run's result" '^the last turn.s result, turns/2\.json:$' \
     <(printf '%s\n' "$out")
 
+  # 005: end the run with `make run-end` (decision 24). The worktree and its
+  # local entry go; the branch, the run folder and its turn files stay.
+  out=$(cd "$ws" && make run-end RUN="$rid" 2>&1); rc=$?
+  printf '%s\n' "$out" | sed 's/^/      /'
+  assert_eq "live: make run-end exits 0 (005)" "0" "$rc"
+  assert_no_file "live: ...the worktree is removed" "$ws/kid-work-1"
+  assert_no_grep "live: ...and its local entry is gone" '"name": "kid-work-1"' "$ws/.workspace/runs/worktrees.json"
+  assert_succeeds "live: ...the branch is kept" git -C "$ws/kid" rev-parse --verify -q refs/heads/work/1
+  assert_eq "live: ...the record keeps finished and gets ended_at" "finished True" \
+    "$(run_field "$rd" state) $([ "$(run_field "$rd" ended_at)" != None ] && echo True || echo False)"
+  assert_file "live: ...the turn files are kept" "$rd/turns/2.json"
+  assert_empty "live: ...and the wrapper's git status is clean (decision 20)" "$(git -C "$ws" status --porcelain)"
+  out=$(cd "$ws" && make runs 2>&1)
+  assert_no_grep "live: make runs hides the ended run" "^$rid " <(printf '%s\n' "$out")
+
   # Clean-up: the transcript, then the project folders of this test's paths.
   rm -f "$HOME/.claude/projects/$enc/$sid.jsonl"
   local tenc; tenc=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9]", "-", sys.argv[1]))' "$tmp")
@@ -3797,6 +4048,7 @@ main() {
   test_start_work
   test_turn_end_state
   test_run_status_and_reply
+  test_run_end
   test_local_remote
   test_github_remote
   test_live_start_work

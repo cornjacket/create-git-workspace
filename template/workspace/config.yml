@@ -16,9 +16,13 @@
 #                     manual step (status-guide.md §5.1); paste its URL here and
 #                     run `make readme` so the roster block links it instead of
 #                     saying "not set up yet".
+#   run_retention_days OPTIONAL. Days an ENDED work-start run's folder is kept
+#                     before `make runs-clean ARGS=--yes` may delete it
+#                     (dispatch decision 24). Default 30. 0 = every ended run.
 
 name: {{WORKSPACE_NAME}}
 git_author:
   - {{GIT_AUTHOR}}
 generator_version: {{GENERATOR_VERSION}}
 # routine_url: https://claude.ai/code/routines/trig_...
+# run_retention_days: 30
