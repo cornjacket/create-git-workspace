@@ -75,7 +75,7 @@ def reply(rid, text, runs_dir=None):
         except (R.RunStatusError, OSError) as e:
             raise Refused(str(e)) from None
         if R.is_ended(status):
-            raise Refused(f"run {rid} has ended; its worktree is gone. "
+            raise Refused(f"run {rid} has ended. "
                           "Start a new run to continue the work")
         if R.state_of(status) == R.RUNNING:
             pid = R.pid_of(status)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End a work-start run after its branch is merged (`dispatch` 005, decision 24).
+"""End a work-start run (`dispatch` 005 and 013, decisions 24 and 26).
 
     run-end.py <run-id>                 make run-end RUN=<id>
 
@@ -12,7 +12,9 @@ takes), so no reply can start a turn halfway through:
          refused too: clear it with `make run-stop` first;
        - the run's worktree is still on disk but not in the local list, so
          this verb cannot remove it through `remove-worktree`.
-  2. Removes the run's worktree through `remove-worktree.py` (decision 18).
+  2. An ON-MAIN run (decision 26) has no worktree: nothing is removed, and
+     the main checkout is left as it is. A BRANCH run's worktree is removed
+     through `remove-worktree.py` (decision 18).
      That verb refuses a dirty worktree, keeps the branch, and does not check
      for a merge (decision 19, worktree-3). If it refuses, the run is not
      marked ended.
@@ -24,8 +26,10 @@ THE RUN FOLDER IS KEPT (decision 24): the turn prompts and replies are the only
 record of what each turn was told and answered. `make runs` hides it unless
 `ARGS=--all`; `make runs-clean` deletes it after the retention period.
 
-THE LEADER NEVER MERGES OR PUSHES (decision 3). This verb runs no git command
-of its own; the user merges or deletes the kept branch.
+THIS VERB NEVER MERGES OR PUSHES. It runs no git command of its own. A branch
+run's branch is kept: the leader merges it with `make run-merge` before this
+verb, and only when the owner asks (decision 25), or the owner merges or
+deletes it.
 
 A run that has already ended is reported and left as it is (exit 0). A run
 whose worktree is already gone and unlisted is marked ended with nothing to
@@ -73,6 +77,8 @@ def end(rid, runs_dir=None):
                 f"run {rid} is running (turn {R.turn_of(status)}). Wait for the "
                 "turn to end. If `make runs` shows a MISMATCH, clear it first "
                 f"with `make run-stop RUN={rid}`")
+        if R.is_on_main(status):
+            return R.mark_ended(rdir), None, False
         try:
             entries = R.worktrees_of_run(rid, runs_dir)
         except R.RunStatusError as e:
@@ -115,10 +121,16 @@ def main(argv=None):
         print(f"[run-end] run {a.run} already ended at "
               f"{R.ended_at_of(status).isoformat()}; nothing to do")
         return 0
-    if removed is None:
+    on_main = R.is_on_main(status)
+    if on_main:
+        print(f"[run-end] run {a.run} ran on main: no worktree to remove; the main "
+              "checkout is left as it is")
+    elif removed is None:
         print(f"[run-end] run {a.run} had no worktree left to remove")
     print(f"[run-end] run {a.run} ended; state stays {R.state_of(status)}")
-    print(f"[run-end] kept branch {R.branch_of(status)}: merge or delete it yourself")
+    if not on_main:
+        print(f"[run-end] kept branch {R.branch_of(status)}: merge it (`make run-merge` "
+              "before the end, when the owner asks) or delete it")
     print(f"[run-end] kept the run folder {R.run_dir(a.run)}; "
           "`make runs ARGS=--all` lists it, `make runs-clean` removes it later")
     return 0

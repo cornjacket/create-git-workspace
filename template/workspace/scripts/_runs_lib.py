@@ -78,8 +78,14 @@ TURNS_DIR = "turns"
 #   3  adds `ended_at` (`005`, decision 24). A v1 record is read as v3 with
 #      `ended_at: null` (`_upgrade`); the next write stores it as v3. An older
 #      reader refuses a v3 file rather than show an ended run as open.
-SCHEMA_VERSION = 3
-_UPGRADABLE = (1,)
+#   4  adds `mode` (decision 26): `main` for a run in the repo's main
+#      checkout, `branch` for a run on its own branch and worktree. Every
+#      run before v4 was a branch run, so a v1 or v3 record reads as v4 with
+#      `mode: branch` (and a v1 record with `ended_at: null`). An older
+#      reader refuses a v4 file rather than treat a main checkout as a
+#      worktree it may remove.
+SCHEMA_VERSION = 4
+_UPGRADABLE = (1, 3)
 
 # The run states. `001` reserves the names; the writers set them.
 #   running   a turn process is live.
@@ -91,6 +97,16 @@ _UPGRADABLE = (1,)
 RUNNING, WAITING, FINISHED, STOPPED = "running", "waiting", "finished", "stopped"
 STATES = (RUNNING, WAITING, FINISHED, STOPPED)
 
+# Where a run works (decision 26).
+#   main    the repo's main checkout. No worktree, no local-list entry. The
+#           default. `worktree` holds the main checkout's path, and `branch`
+#           the default branch it was on at launch.
+#   branch  its own `work/<task>` branch in a short-lived worktree (decisions
+#           18-20). Opt-in, for parallel work in one repo, long or risky
+#           work, or work the owner reviews as a whole.
+MODE_MAIN, MODE_BRANCH = "main", "branch"
+MODES = (MODE_MAIN, MODE_BRANCH)
+
 # Every status.json field, in file order: (name, allowed types, nullable).
 # "Set" is when the plan says the field is written; it is documentation, not
 # enforced here.
@@ -101,8 +117,8 @@ FIELDS = (
     ("repo",         _STR,  False),   # at launch: target repo name in repos.yml
     ("task",         _STR,  False),   # at launch: task ID in the repo's task system
     ("title",        _STR,  False),   # at launch: the task title, once
-    ("worktree",     _STR,  False),   # at launch: absolute worktree path
-    ("branch",       _STR,  False),   # at launch: branch name
+    ("worktree",     _STR,  False),   # at launch: absolute worktree path (main: the main checkout)
+    ("branch",       _STR,  False),   # at launch: branch name (main: the default branch)
     ("session_id",   _STR,  False),   # at launch, before turn 1: the --session-id UUID
     ("name",         _STR,  False),   # at launch: child:<repo>:<task>, the -n value
     ("state",        _STR,  False),   # every write: one of STATES
@@ -113,6 +129,7 @@ FIELDS = (
     ("started_at",   _STR,  False),   # at launch: ISO 8601
     ("updated_at",   _STR,  False),   # every write: ISO 8601
     ("ended_at",     _STR,  True),    # run end (`005`): ISO 8601; null while open
+    ("mode",         _STR,  False),   # at launch: one of MODES (decision 26)
 )
 FIELD_NAMES = tuple(f[0] for f in FIELDS)
 
@@ -174,7 +191,7 @@ def stderr_file(turn):
 
 
 def new_status(*, repo, task, title, worktree, branch, session_id, turn=1,
-               state=RUNNING, pid=None):
+               state=RUNNING, pid=None, mode=MODE_BRANCH):
     """A complete launch-time record. The launch writes it before turn 1 ends."""
     t = now_iso()
     return {
@@ -194,6 +211,7 @@ def new_status(*, repo, task, title, worktree, branch, session_id, turn=1,
         "started_at": t,
         "updated_at": t,
         "ended_at": None,
+        "mode": mode,
     }
 
 
@@ -219,6 +237,10 @@ def validate(status):
     if status["state"] not in STATES:
         raise RunStatusError(
             f"status.json state {status['state']!r} is not one of {', '.join(STATES)}"
+        )
+    if status["mode"] not in MODES:
+        raise RunStatusError(
+            f"status.json mode {status['mode']!r} is not one of {', '.join(MODES)}"
         )
     return status
 
@@ -331,8 +353,49 @@ def is_ended(status):
 
 
 def branch_of(status):
-    """The run's branch. Ending a run keeps it (decision 19)."""
+    """The run's branch. Ending a branch run keeps it (decision 19). For an
+    on-main run, the default branch it worked on."""
     return validate(status)["branch"]
+
+
+def mode_of(status):
+    """`main` or `branch` (decision 26)."""
+    return validate(status)["mode"]
+
+
+def is_on_main(status):
+    """True for a run in the repo's main checkout (decision 26)."""
+    return mode_of(status) == MODE_MAIN
+
+
+def open_main_runs(repo, runs_dir=None):
+    """(open on-main run IDs of `repo`, unreadable run folders that may be one).
+
+    Decision 26 allows at most one open on-main run per repo. The launch calls
+    this under `start_locked`. A folder whose `status.json` cannot be read is
+    returned in the second list if its name could belong to `repo`
+    (`<YYYY-MM-DD>-<repo>-<task>`), so the caller can refuse rather than miss
+    an open run."""
+    folder = Path(runs_dir or RUNS_DIR)
+    hits, unreadable = [], []
+    if not folder.is_dir():
+        return hits, unreadable
+    prefix = f"{_check_part('repo', repo)}-"
+    for d in sorted(folder.iterdir()):
+        if not d.is_dir() or d.name.startswith("."):
+            continue
+        try:
+            status = read_status(d)
+        except FileNotFoundError:
+            continue
+        except (RunStatusError, OSError, ValueError):
+            if d.name[11:].startswith(prefix):
+                unreadable.append(d.name)
+            continue
+        if status["repo"] == repo and status["mode"] == MODE_MAIN \
+                and status["ended_at"] is None:
+            hits.append(d.name)
+    return hits, unreadable
 
 
 # ---------------------------------------------------------------------------
@@ -501,6 +564,26 @@ def spawn_turn(rid, rdir, turn, resume=False):
 _RUN_LOCK = ".run.lock"
 
 
+_START_LOCK = ".start.lock"
+
+
+@contextlib.contextmanager
+def start_locked(runs_dir=None):
+    """Hold the launch lock for a check-then-create across all runs.
+
+    Two on-main launches of one repo at once would each see no open on-main
+    run and both start (decision 26). The launch checks and writes the new
+    run's status.json under this lock."""
+    folder = Path(runs_dir or RUNS_DIR)
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / _START_LOCK, "a") as fh:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        try:
+            yield folder
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
 @contextlib.contextmanager
 def run_locked(rdir):
     """Hold an exclusive lock on one run for a check-then-start.
@@ -517,17 +600,25 @@ def run_locked(rdir):
 
 
 def _upgrade(data):
-    """A v1 record as v3: `ended_at: null`. Anything else is returned as is."""
-    if isinstance(data, dict) and data.get("schema") in _UPGRADABLE \
-            and "ended_at" not in data:
-        return dict(data, schema=SCHEMA_VERSION, ended_at=None)
-    return data
+    """A v1 or v3 record as v4. Anything else is returned as is.
+
+    v1 gains `ended_at: null`; v1 and v3 gain `mode: branch`, because every
+    run before v4 was a branch run."""
+    if not isinstance(data, dict) or data.get("schema") not in _UPGRADABLE \
+            or "mode" in data:
+        return data
+    if data["schema"] == 1 and "ended_at" in data:
+        return data
+    up = dict(data, schema=SCHEMA_VERSION, mode=MODE_BRANCH)
+    up.setdefault("ended_at", None)
+    return up
 
 
 def read_status(rdir):
     """Read and validate `<rdir>/status.json`. Raises RunStatusError if invalid.
 
-    A v1 record is upgraded in memory (`_upgrade`); the file is not rewritten."""
+    A v1 or v3 record is upgraded in memory (`_upgrade`); the file is not
+    rewritten."""
     p = Path(rdir) / STATUS_FILE
     try:
         data = json.loads(p.read_text())

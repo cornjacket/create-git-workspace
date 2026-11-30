@@ -597,6 +597,46 @@ def git(args, cwd=None, check=True):
     )
 
 
+def registered_checkout(name):
+    """(main checkout folder, default branch) of registered repo `name`.
+
+    The default branch is the entry's registered `branch` (default `main`),
+    the same base `add-worktree` uses. Raises StatusError for an unknown
+    name, a non-`standard` entry, or a repo that is not checked out. Used by
+    work start's on-main mode and `run-merge` (`dispatch` decisions 25, 26)."""
+    repos = {r["name"]: r for r in load_repos()}
+    r = repos.get(name)
+    if r is None:
+        known = ", ".join(repos) or "(none)"
+        raise StatusError(f"no repo named '{name}'. Registered: {known}")
+    if r["type"] != "standard":
+        raise StatusError(f"'{name}' is a {r['type']} entry, not a `type: standard` repo")
+    d = WORKSPACE_ROOT / str(r["path"]).strip("/")
+    # Worktree-safe test: a worktree's .git is a file.
+    if not (d / ".git").exists():
+        raise StatusError(f"'{name}' is not checked out at {r['path']}. "
+                          "Run `make bootstrap` first")
+    return d, r["branch"]
+
+
+def checkout_refusal(d, branch):
+    """Why checkout `d` is not clean and on `branch`, or None if it is.
+
+    Clean means `git status --porcelain` prints nothing: no uncommitted change
+    and no untracked file that is not ignored, the rule `remove-worktree` uses."""
+    porcelain = git(["status", "--porcelain"], cwd=d, check=False)
+    if porcelain.returncode != 0:
+        return f"`git status` failed in {d}: {porcelain.stderr.strip()}"
+    if porcelain.stdout.strip():
+        n = len(porcelain.stdout.strip().splitlines())
+        return f"{d} is dirty: {n} uncommitted or untracked file(s)"
+    head = git(["symbolic-ref", "-q", "--short", "HEAD"], cwd=d, check=False).stdout.strip()
+    if head != branch:
+        on = f"on '{head}'" if head else "on a detached HEAD"
+        return f"{d} is {on}, not on its default branch '{branch}'"
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Pending work — the shared detector
 #

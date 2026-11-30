@@ -1,36 +1,55 @@
 #!/usr/bin/env python3
-"""Start a background child session on one task, in its own new worktree.
+"""Start a background child session on one task: on main, or on its own branch.
 
     start-work.py <repo> <task> --title TEXT (--prompt-file FILE | --prompt TEXT)
-                  [--base REF] [--keep PATH]...
+                  [--branch [--base REF]] [--keep PATH]...
 
-The leader's work-start verb (`dispatch` 002). It returns as soon as turn 1 is
-started; it does not wait for the child.
+The leader's work-start verb (`dispatch` 002, 013). It returns as soon as turn
+1 is started; it does not wait for the child.
 
-  1. `add-worktree.py <repo> work/<task> --run <id>`: a new branch, a worktree
-     beside the parent at `<repo>-work-<task>`, and an entry in the
-     machine-local list `.workspace/runs/worktrees.json` (decisions 18, 20).
-  2. The run directory `.workspace/runs/<YYYY-MM-DD>-<repo>-<task>/`, with the
+TWO MODES (decision 26). ON-MAIN IS THE DEFAULT; `--branch` opts in.
+
+  on-main   The child runs in the repo's MAIN CHECKOUT, on its default branch
+            (the entry's registered `branch`, default `main`). No worktree, no
+            local-list entry. Refused, before anything is made, if:
+              - another on-main run of the same repo is open (`ended_at`
+                null), or a run folder that may be one cannot be read: at
+                most one open on-main run per repo;
+              - the main checkout is dirty, or not on its default branch.
+            A branch-mode run of the same repo may be open at the same time:
+            it works in its own worktree.
+  --branch  For parallel work in one repo, long or risky work, or work the
+            owner reviews as a whole. `add-worktree.py <repo> work/<task>
+            --run <id>`: a new branch, a worktree beside the parent at
+            `<repo>-work-<task>`, and an entry in the machine-local list
+            `.workspace/runs/worktrees.json` (decisions 18, 20). `--base`
+            picks the commit the branch starts from.
+
+Both modes then make the same things:
+
+  1. The run directory `.workspace/runs/<YYYY-MM-DD>-<repo>-<task>/`, with the
      prompt as `turns/1.prompt.md` (`001`).
-  3. `settings.json`: the parent-instruction lister's `claudeMdExcludes`
-     for the worktree (decisions 10 and 12). No hooks: the turn script sets
-     each turn's end state (decision 22).
-  4. A new UUID, written into `status.json` as the session ID before turn 1
-     starts (decision 15).
-  5. `run-turn.py --run <id> --turn 1`, detached in its own session, so it
+  2. `settings.json`: the parent-instruction lister's `claudeMdExcludes`
+     for the folder the child runs in (decisions 10 and 12). No hooks: the
+     turn script sets each turn's end state (decision 22).
+  3. A new UUID, written into `status.json` as the session ID before turn 1
+     starts (decision 15). `status.json` records the `mode`; its `worktree`
+     is the folder the child runs in (the main checkout, on-main).
+  4. `run-turn.py --run <id> --turn 1`, detached in its own session, so it
      outlives the shell that ran this command. The turn script records the
      turn's start and exit in `status.json`.
 
 NO TRACKED WRAPPER FILE CHANGES (decision 20). Everything this verb makes is
-machine-local: the worktree folder (ignored by the wrapper's `/*`), its entry
-in the local list, and the run directory. There is nothing to commit.
+machine-local. There is nothing to commit. On-main, the child commits on the
+default branch in the main checkout; the push stays the owner's gate.
 
 THE TITLE IS GIVEN, NOT LOOKED UP (decision 20, runs-2). Child repos use
 different task systems, so the leader passes the task's title with `--title`.
 It is written once (`011` gap 3).
 
 Refusals, all before anything is made: a run directory that already exists,
-`claude` not on PATH, a bad repo name or task ID, or a missing prompt.
+`claude` not on PATH, a bad repo name or task ID, a missing prompt or title,
+`--base` without `--branch`, and the on-main refusals above.
 add-worktree.py then refuses an unregistered repo or an existing branch.
 """
 import argparse
@@ -45,7 +64,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import _runs_lib as R  # noqa: E402
 from _instructions_lib import InstructionsError, write_run_settings  # noqa: E402
-from _status_lib import WORKSPACE_ROOT  # noqa: E402
+from _status_lib import (WORKSPACE_ROOT, StatusError, checkout_refusal,  # noqa: E402
+                         registered_checkout)
 
 SCRIPTS = Path(__file__).resolve().parent
 BRANCH_PREFIX = "work/"
@@ -61,6 +81,81 @@ def find_worktree(rid):
     return next((w for w in R.read_worktrees() if w["run"] == rid), None)
 
 
+class Refused(Exception):
+    """The launch was refused before the run's status.json was written."""
+
+
+def make_worktree(a, rid):
+    """Branch mode: add-worktree, then (worktree path, branch, entry name)."""
+    branch = branch_for(a.task)
+    cmd = [sys.executable, str(SCRIPTS / "add-worktree.py"), a.repo, branch, "--run", rid]
+    if a.base:
+        cmd += ["--base", a.base]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    sys.stdout.write(r.stdout)
+    sys.stderr.write(r.stderr)
+    if r.returncode != 0:
+        raise Refused("add-worktree failed; no run was started.")
+    try:
+        entry = find_worktree(rid)
+    except R.RunStatusError as e:
+        entry, why = None, str(e)
+    else:
+        why = f"no entry for run {rid}"
+    if entry is None:
+        raise Refused(f"add-worktree succeeded but the local worktree list has {why}.")
+    return (WORKSPACE_ROOT / entry["path"]).resolve(), branch, entry["name"]
+
+
+def write_run(a, rdir, prompt, folder, branch, mode, cleanup_hint):
+    """Write turns/1.prompt.md, settings.json and status.json; return the session ID."""
+    try:
+        R.write_atomic(rdir, R.prompt_file(1), prompt)
+        write_run_settings(rdir, folder, keep=a.keep)
+        session_id = str(uuid.uuid4())
+        R.write_status(rdir, R.new_status(
+            repo=a.repo, task=a.task, title=a.title.strip(), worktree=str(folder),
+            branch=branch, session_id=session_id, mode=mode))
+    except (R.RunStatusError, InstructionsError, OSError) as e:
+        sys.exit(f"start-work: cannot write the run directory {rdir}: {e}\n{cleanup_hint}")
+    return session_id
+
+
+def start_on_main(a, rid, rdir, prompt):
+    """On-main mode: checks and the record under the launch lock (decision 26)."""
+    try:
+        folder, branch = registered_checkout(a.repo)
+    except StatusError as e:
+        raise Refused(f"{e}. Nothing was made.") from None
+    why = checkout_refusal(folder, branch)
+    if why:
+        raise Refused(f"{why}. An on-main run needs a clean main checkout on its "
+                      "default branch. Nothing was made.")
+    folder = folder.resolve()
+    with R.start_locked():
+        try:
+            hits, unreadable = R.open_main_runs(a.repo)
+        except R.RunStatusError as e:
+            raise Refused(f"{e}. Nothing was made.") from None
+        if hits:
+            raise Refused(
+                f"run {hits[0]} is an open on-main run of {a.repo}. At most one "
+                "on-main run per repo is open at a time (decision 26). End it "
+                f"with `make run-end RUN={hits[0]}`, or start this one with "
+                "--branch. Nothing was made.")
+        if unreadable:
+            raise Refused(
+                f"the run folder {unreadable[0]} has an unreadable status.json, so "
+                f"it may be an open on-main run of {a.repo}. Fix or remove it "
+                "first. Nothing was made.")
+        if rdir.exists():
+            raise Refused(f"run directory {rdir} already exists. One run per repo, "
+                          "task and day.")
+        session_id = write_run(a, rdir, prompt, folder, branch, R.MODE_MAIN,
+                               f"Remove {rdir} before you try again.")
+    return folder, branch, session_id
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -70,8 +165,11 @@ def main(argv=None):
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--prompt-file", metavar="FILE", help="turn 1's prompt (the brief)")
     src.add_argument("--prompt", metavar="TEXT", help="turn 1's prompt, inline")
-    ap.add_argument("--base", metavar="REF", help="commit the branch starts from "
-                                                  "(default: the parent's branch)")
+    ap.add_argument("--branch", action="store_true",
+                    help="run on a new work/<task> branch in its own worktree "
+                         "(default: the repo's main checkout)")
+    ap.add_argument("--base", metavar="REF", help="with --branch: commit the branch "
+                                                  "starts from (default: the parent's branch)")
     ap.add_argument("--keep", action="append", default=[], metavar="PATH",
                     help="an absolute parent instruction file the child still loads")
     a = ap.parse_args(argv)
@@ -82,6 +180,9 @@ def main(argv=None):
         rdir = R.run_dir(rid)
     except R.RunStatusError as e:
         sys.exit(f"start-work: {e}")
+    if a.base and not a.branch:
+        sys.exit("start-work: --base needs --branch. An on-main run works on the "
+                 "default branch as it is. Nothing was made.")
     if rdir.exists():
         sys.exit(f"start-work: run directory {rdir} already exists. "
                  "One run per repo, task and day.")
@@ -99,41 +200,20 @@ def main(argv=None):
     if not a.title.strip():
         sys.exit("start-work: the title is empty. Nothing was made.")
 
-    # --- 1. the worktree ---
-    branch = branch_for(a.task)
-    cmd = [sys.executable, str(SCRIPTS / "add-worktree.py"), a.repo, branch, "--run", rid]
-    if a.base:
-        cmd += ["--base", a.base]
-    r = subprocess.run(cmd, capture_output=True, text=True)
-    sys.stdout.write(r.stdout)
-    sys.stderr.write(r.stderr)
-    if r.returncode != 0:
-        sys.exit("start-work: add-worktree failed; no run was started.")
+    # --- the folder the child runs in, and the record ---
     try:
-        entry = find_worktree(rid)
-    except R.RunStatusError as e:
-        entry, why = None, str(e)
-    else:
-        why = f"no entry for run {rid}"
-    if entry is None:
-        sys.exit(f"start-work: add-worktree succeeded but the local worktree list "
-                 f"has {why}.")
-    worktree = (WORKSPACE_ROOT / entry["path"]).resolve()
+        if a.branch:
+            folder, branch, entry_name = make_worktree(a, rid)
+            session_id = write_run(
+                a, rdir, prompt, folder, branch, R.MODE_BRANCH,
+                f"The worktree stays. Remove it with: "
+                f"make remove-worktree ARGS=\"{entry_name}\"")
+        else:
+            folder, branch, session_id = start_on_main(a, rid, rdir, prompt)
+    except Refused as e:
+        sys.exit(f"start-work: {e}")
 
-    # --- 2-4. the run directory, settings.json, the session ID ---
-    try:
-        R.write_atomic(rdir, R.prompt_file(1), prompt)
-        write_run_settings(rdir, worktree, keep=a.keep)
-        session_id = str(uuid.uuid4())
-        R.write_status(rdir, R.new_status(
-            repo=a.repo, task=a.task, title=a.title.strip(), worktree=str(worktree),
-            branch=branch, session_id=session_id))
-    except (R.RunStatusError, InstructionsError, OSError) as e:
-        sys.exit(f"start-work: cannot write the run directory {rdir}: {e}\n"
-                 f"The worktree stays. Remove it with: "
-                 f"make remove-worktree ARGS=\"{entry['name']}\"")
-
-    # --- 5. turn 1, in the background ---
+    # --- turn 1, in the background ---
     try:
         driver = R.spawn_turn(rid, rdir, 1)
     except OSError as e:
@@ -141,10 +221,14 @@ def main(argv=None):
         sys.exit(f"start-work: cannot start the turn script: {e}. The run is stopped.")
 
     name = R.child_name(a.repo, a.task)
+    mode = "branch" if a.branch else "on-main"
     print()
-    print(f"[start-work] started turn 1 of run {rid}")
+    print(f"[start-work] started turn 1 of run {rid} ({mode})")
     print(f"  run directory  {rdir}")
-    print(f"  worktree       {worktree}  (branch {branch})")
+    if a.branch:
+        print(f"  worktree       {folder}  (branch {branch})")
+    else:
+        print(f"  main checkout  {folder}  (branch {branch}; no worktree)")
     print(f"  session        {name}  {session_id}")
     print(f"  turn script    PID {driver}; the claude PID goes into status.json")
     return 0

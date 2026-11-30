@@ -57,7 +57,7 @@ Two checkout kinds are declared in `repos.yml`: **standard** (a normal clone) an
 A worktree's `.git` is a **file**, not a directory — test `[ -e <path>/.git ]`,
 never `[ -d ... ]`, or every worktree silently disappears from your loop.
 
-A **work-start worktree** (`add-worktree.py`, `start-work.py`) is the
+A **work-start worktree** (`add-worktree.py`, `start-work.py --branch`) is the
 exception: it is not in `repos.yml`. It is listed in the machine-local
 `.workspace/runs/worktrees.json`, because its branch and run exist only on the
 machine that made it. `make status` and `guard.sh` read that list too.
@@ -91,7 +91,8 @@ real interface and read better for anything with arguments.
 | `make runs` | `runs.py list` | one line per open work-start run: run ID, repo, task, title, state, turn, age, live PID (§3). `ARGS="--all"` adds ended runs; `ARGS="--json"` for scripts. Read-only |
 | `make run-status` | `runs.py show` | one run's whole record, its question or result, and its turn files. `RUN=<id>`; `ARGS="--json"`. Read-only |
 | `make run-reply` | `run-reply.py` | send a reply as the run's next turn, in the background. `RUN=<id> FILE=<path>`, or `FILE=-` for stdin |
-| `make run-end` | `run-end.py` | after you merge: remove the run's worktree (branch kept) and mark the run ended; the run folder stays (§3). `RUN=<id>` |
+| `make run-merge` | `run-merge.py` | **only when you ask:** fast-forward the main checkout to a finished branch-mode run's branch. Refuses anything that is not a fast-forward. Never pushes; does not end the run (§3). `RUN=<id>` |
+| `make run-end` | `run-end.py` | end a run and mark it ended; the run folder stays. A branch-mode run's worktree is removed (branch kept); an on-main run removes nothing (§3). `RUN=<id>` |
 | `make run-stop` | `run-stop.py` | clear a stuck `MISMATCH` run to `stopped`, only when no process of the run is alive. Never kills anything. `RUN=<id>` |
 | `make runs-clean` | `runs-clean.py` | list ended run folders past the retention period; `ARGS="--yes"` deletes them. `ARGS="--days N"` overrides the period |
 | — | `sync.py` | report which repos are readable. Read-only; it never clones |
@@ -156,23 +157,43 @@ so its comments and ordering survive.
   goes through `delete-repo.py`. The run's record stays. For a `type: worktree`
   entry in `repos.yml`, `bootstrap.sh` replays it only if the branch exists
   locally or on the remote; if not, it prints an `ERROR` line and goes on.
-- **`start-work.py <repo> <task> --title T --prompt-file F`** — start a
-  background child session on one task (`make start-work`). It returns at
-  once, and it changes no tracked wrapper file, so there is nothing to commit.
-  The leader passes the task's title with `--title`; the launch does not look
-  it up. In order:
-  1. `add-worktree.py <repo> work/<task> --run <id>`: worktree
-     `<repo>-work-<task>`, listed with the run's ID.
+- **`start-work.py <repo> <task> --title T --prompt-file F [--branch [--base REF]]`**
+  — start a background child session on one task (`make start-work`). It
+  returns at once, and it changes no tracked wrapper file, so there is nothing
+  to commit. The leader passes the task's title with `--title`; the launch
+  does not look it up. There are two modes; `status.json` records which one
+  as `mode`:
+
+  | Mode | Where the child runs | Use it for |
+  |---|---|---|
+  | **on-main** (the default) | the repo's main checkout, on its default branch (the `repos.yml` entry's `branch`, default `main`). No worktree, no local-list entry | most work: small, sequential, one child per repo. The push is your gate |
+  | **`--branch`** | a new `work/<task>` branch in its own worktree | parallel work in one repo, long or risky work, or work you want to review as a whole before it reaches `main` |
+
+  An on-main start **refuses**, before it makes anything:
+  - a second on-main run of the same repo while one is open (not ended). At
+    most one on-main run per repo is open at a time. A `--branch` run of the
+    same repo may run beside it, in its own worktree;
+  - a run folder of the repo with an unreadable `status.json`, which may be
+    an open on-main run;
+  - a dirty main checkout, or one that is not on its default branch;
+  - `--base`, which needs `--branch`.
+
+  In order:
+  1. `--branch` only: `add-worktree.py <repo> work/<task> --run <id>`:
+     worktree `<repo>-work-<task>`, listed with the run's ID. On-main, the
+     child's folder is the main checkout.
   2. The run directory `.workspace/runs/<date>-<repo>-<task>/`, with the prompt
      as `turns/1.prompt.md`. It is machine-local and ignored by the wrapper.
-  3. `settings.json`: the parent instruction files as `claudeMdExcludes`. It
-     holds no hooks, so the child's own hooks run as usual.
+  3. `settings.json`: the parent instruction files of the child's folder as
+     `claudeMdExcludes`. It holds no hooks, so the child's own hooks run as
+     usual.
   4. A new session ID in `status.json`, before turn 1 starts.
   5. `run-turn.py` for turn 1, detached, so it outlives your shell.
 
   `run-turn.py` runs `claude -p --session-id <id> -n child:<repo>:<task>
   --permission-mode auto --output-format json --settings <run>/settings.json
-  --add-dir <run>` from the worktree, with stdout in `turns/<n>.json` and
+  --add-dir <run>` from the child's folder (the worktree, or the main
+  checkout on-main), with stdout in `turns/<n>.json` and
   stderr in `turns/<n>.stderr`. It records the turn in `status.json`: `running`
   and the PID at the start; the exit code, the result file and `pid: null` at
   the exit. The state at the exit:
@@ -190,7 +211,7 @@ so its comments and ordering survive.
   no `Stop` hook. It writes the state and the exit record together, after
   the process exits, so `waiting` or `finished` always means the turn is over.
 
-  While a run is open, its branch has no upstream. `make status` shows that as
+  While a `--branch` run is open, its branch has no upstream. `make status` shows that as
   `run branch not pushed (note)`, in the parent's row and in every worktree
   row of that parent (they share branches), and does not exit non-zero for it.
   After `make run-end` (or `remove-worktree`), the kept branch is ordinary
@@ -211,7 +232,7 @@ so its comments and ordering survive.
   - `make run-reply RUN=<id> FILE=<reply.md>` writes the file as
     `turns/<n+1>.prompt.md` and starts turn `n+1` in the background:
     `run-turn.py --resume`, so `claude -p -r <session_id>` from the same
-    worktree with the same `settings.json`. It returns at once. Pass the
+    folder with the same `settings.json`. It returns at once. Pass the
     reply as a file, or `FILE=-` to read stdin. A make variable cannot carry
     multi-line text with quotes or `$` safely.
   - `make run-reply` **refuses** a `running` run, an ended run, a run whose
@@ -226,20 +247,34 @@ so its comments and ordering survive.
     `starting` instead: the turn script has not recorded the PID yet.
   - With no `claude` on `PATH`, the verbs still read the records. They say
     the live view is unavailable, and check the recorded PID instead.
-- **End of a run** (`run-end.py`, `run-stop.py`, `runs-clean.py`). The child
-  commits on its branch. You review and merge; the leader never merges or
-  pushes.
-  - `make run-end RUN=<id>`, after the merge, removes the run's worktree
-    through `remove-worktree.py`, then sets `ended_at` in `status.json`. It
-    **refuses** a `running` run (a `MISMATCH` too) and a dirty worktree, and
-    then marks nothing. It keeps the branch and does not check for a merge.
+- **End of a run** (`run-merge.py`, `run-end.py`, `run-stop.py`,
+  `runs-clean.py`). An on-main child commits on the default branch; a
+  `--branch` child commits on its own branch. Nothing here pushes: a push
+  happens only when you ask for it.
+  - `make run-merge RUN=<id>` fast-forwards the main checkout to a
+    `--branch` run's branch: `git merge --ff-only work/<task>`. **The leader
+    runs it only when you ask**, the same as a push. It **refuses**, and
+    changes nothing, unless the run is `finished` (not `running`, not a
+    `MISMATCH`), its worktree is clean, the main checkout is clean and on its
+    default branch, and no on-main run of the repo is `running`. It refuses an
+    on-main run and an ended run. If the merge is not a fast-forward, it
+    refuses and says so: it never rebases, never resolves a conflict, never
+    makes a merge commit, and never pushes. That case goes back to you. It
+    does not end the run; run `make run-end` next.
+  - `make run-end RUN=<id>` ends a run and sets `ended_at` in `status.json`.
+    For an **on-main** run it removes nothing: the main checkout stays as it
+    is. For a **`--branch`** run, after the merge, it removes the run's
+    worktree through `remove-worktree.py` first. It **refuses** a `running`
+    run (a `MISMATCH` too) and a dirty worktree, and then marks nothing. It
+    keeps the branch and does not check for a merge.
     It keeps the run folder: the turn prompts and replies are the only record
     of what each turn was told and answered. It changes no tracked wrapper
     file. A second `run-end` on an ended run does nothing.
   - **Ended is a field, not a state.** `state` still says how the last turn
     ended (`finished`, `waiting` or `stopped`); `ended_at` says the run is
     over. A record written before `ended_at` existed (schema 1) reads as not
-    ended.
+    ended. A record written before `mode` existed (schema 1 or 3) reads as a
+    `--branch` run.
   - `make run-stop RUN=<id>` clears a stuck `MISMATCH`: it writes `stopped`
     and `pid: null`; `exit_code` stays null, because it is not known. It
     **refuses** unless the reader shows a `MISMATCH` and no process of the

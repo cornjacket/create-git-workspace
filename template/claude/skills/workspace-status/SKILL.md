@@ -1,6 +1,6 @@
 ---
 name: workspace-status
-description: Operate this git-workspace — the daily status run and its rollups, the remote /schedule routine and its sources list, the morning ff-only pull, the add/delete/mute repo verbs, and starting a background child on a task (start-work), listing runs, reading a child's question, replying, and ending or clearing a run (runs, run-status, run-reply, run-end, run-stop, runs-clean). Use whenever adding or removing a tracked repo, setting up or debugging the scheduled routine, running or interpreting summary.md / daily-plan-summary.md, or working out which file the generator owns.
+description: Operate this git-workspace — the daily status run and its rollups, the remote /schedule routine and its sources list, the morning ff-only pull, the add/delete/mute repo verbs, and starting a background child on a task, on main or on its own branch (start-work), listing runs, reading a child's question, replying, merging a branch run on request, and ending or clearing a run (runs, run-status, run-reply, run-merge, run-end, run-stop, runs-clean). Use whenever adding or removing a tracked repo, setting up or debugging the scheduled routine, running or interpreting summary.md / daily-plan-summary.md, or working out which file the generator owns.
 ---
 
 # Workspace status subsystem
@@ -32,8 +32,13 @@ exactly one copy to keep correct.
   non-zero and `daily-plan-summary.md` carries a banner. See §5.2 of the guide.
 - **`cd` into the child repo before running any git or build command.** Never
   operate on a child from the wrapper root.
+- **Work start runs on main by default.** `make start-work` runs the child
+  in the repo's main checkout: no worktree, at most one open on-main run per
+  repo, and only from a clean main checkout on its default branch. Add
+  `--branch` for parallel work in one repo, long or risky work, or work the
+  owner wants to review as a whole.
 - **Work-start worktrees are machine-local.** `add-worktree` / `remove-worktree`
-  and `make start-work` list them in `.workspace/runs/worktrees.json`, not in
+  and `make start-work --branch` list them in `.workspace/runs/worktrees.json`, not in
   `repos.yml`, and change no tracked wrapper file: there is nothing to commit.
   `make status` and `guard.sh` still see them. A run's record is
   `.workspace/runs/<id>/status.json` (guide §3). The turn script sets
@@ -42,9 +47,12 @@ exactly one copy to keep correct.
   is `stopped`. `make runs` and `make run-status RUN=<id>` read those
   records and never write them. `make run-reply RUN=<id> FILE=<path>` sends
   the next turn and refuses a run that is still `running`.
-- **The leader never merges or pushes.** After the user merges,
+- **The leader merges and pushes only when the owner asks.** For a finished
+  `--branch` run, `make run-merge RUN=<id>` fast-forwards the main checkout
+  to the run's branch. It refuses anything that is not a fast-forward, and
+  that goes back to the owner; it never rebases, resolves or pushes. Then
   `make run-end RUN=<id>` removes the worktree (dirty refused, branch kept)
-  and marks the run ended; the run folder stays, and `make runs` hides it
+  and marks the run ended. On an on-main run, `run-end` removes nothing; the run folder stays, and `make runs` hides it
   unless `ARGS=--all`. A stuck `MISMATCH` run is cleared with
   `make run-stop RUN=<id>`, which never kills a process. `make runs-clean`
   only lists old ended folders until you add `ARGS=--yes`.
@@ -57,10 +65,11 @@ make run | run-dry | new-work | aggregate   the status pipeline
 make pull                              fast-forward onto the routine's output
 make add-repo|delete-repo|mute-repo ARGS="…"   membership
 make add-worktree|remove-worktree ARGS="…"   a short-lived worktree, one branch per run
-make start-work ARGS="<repo> <task> --title T --prompt-file F"   a background child in a new worktree
+make start-work ARGS="<repo> <task> --title T --prompt-file F [--branch]"   a background child, on main (or its own worktree)
 make runs [ARGS="--all --json"] | run-status RUN=<id>   the open runs, or one run and its question
 make run-reply RUN=<id> FILE=<path>|-   the next turn of a waiting run, in the background
-make run-end | run-stop RUN=<id>       end a run after the merge, or clear a stuck one
+make run-merge RUN=<id>                owner asked: fast-forward main to a finished branch run
+make run-end | run-stop RUN=<id>       end a run, or clear a stuck one
 make runs-clean [ARGS="--days N --yes"]   delete old ended run folders (lists only without --yes)
 make routine-registered ARGS="…" | routine-check   phase two of registration
 make inject-kernel | kernel-check      the child commit kernel

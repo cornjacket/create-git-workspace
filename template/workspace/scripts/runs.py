@@ -104,8 +104,12 @@ def print_show(v):
     print(f"  {'age'.ljust(width)}  {RR.format_age(v['age_seconds'])} since updated_at")
     print()
     if v["ended"]:
-        print(f"ended: yes, at {v['ended_at']}. The worktree was removed; the "
-              f"branch {R.branch_of(v['status'])} was kept.")
+        if R.is_on_main(v["status"]):
+            print(f"ended: yes, at {v['ended_at']}. It ran on main; nothing was "
+                  "removed.")
+        else:
+            print(f"ended: yes, at {v['ended_at']}. The worktree was removed; the "
+                  f"branch {R.branch_of(v['status'])} was kept.")
     if v["live"] is not None:
         how = v["live"]["source"]
         extra = f", {v['live']['status']}" if v["live"]["status"] else ""
@@ -138,8 +142,12 @@ def print_show(v):
     elif state == R.WAITING:
         print()
         print(f"reply with: make run-reply RUN={v['id']} FILE=<reply.md>")
+    if state == R.FINISHED and not R.is_on_main(v["status"]):
+        print(f"merge it, only when the owner asks (fast-forward only), with: "
+              f"make run-merge RUN={v['id']}")
     if state != R.RUNNING:
-        print(f"end the run (after the merge) with: make run-end RUN={v['id']}")
+        after = "" if R.is_on_main(v["status"]) else " (after the merge)"
+        print(f"end the run{after} with: make run-end RUN={v['id']}")
 
 
 def main(argv=None):

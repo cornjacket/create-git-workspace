@@ -82,6 +82,7 @@ EXPECTED_TRACKED="\
 .workspace/scripts/routine-registered.py
 .workspace/scripts/routine-sync.py
 .workspace/scripts/run-end.py
+.workspace/scripts/run-merge.py
 .workspace/scripts/run-reply.py
 .workspace/scripts/run-stop.py
 .workspace/scripts/run-turn.py
@@ -2385,28 +2386,39 @@ PY
   got=$(printf '%s' "$out" | python3 -c 'import json,sys; print(" ".join(sorted(json.load(sys.stdin))))' 2>&1)
   # The field list from the plan's 001 table, typed out here on purpose: the
   # test checks the code against the plan, not the code against itself.
-  want="branch ended_at exit_code name pid repo result_file schema session_id started_at state task title turn updated_at worktree"
+  want="branch ended_at exit_code mode name pid repo result_file schema session_id started_at state task title turn updated_at worktree"
   assert_eq "read-back has every schema field and no other" "$want" "$got"
   got=$(printf '%s' "$out" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 print(d["schema"], d["state"], d["turn"], d["pid"], d["exit_code"], d["result_file"], d["name"])' 2>&1)
   assert_eq "read-back holds the exit record" \
-    "3 stopped 1 None 1 turns/1.json child:childrepo:31" "$got"
+    "4 stopped 1 None 1 turns/1.json child:childrepo:31" "$got"
   assert_empty "an atomic write leaves no temporary file" \
     "$(find "$rd" -maxdepth 1 -name '.status.*' 2>/dev/null)"
 
-  # Schema 3 (005) added ended_at. A v1 record reads as v3 with ended_at
-  # null, and the read does not rewrite the file. A withdrawn v2 is refused.
+  # Schema 3 (005) added ended_at; schema 4 (013, decision 26) added mode.
+  # A v1 record reads as v4 with ended_at null and mode branch; a v3 record
+  # reads as v4 with mode branch. The read does not rewrite the file. A
+  # withdrawn v2 is refused.
+  local v3_rd="$SANDBOX/runs-v3"; mkdir -p "$v3_rd"
+  python3 - "$rd/status.json" "$v3_rd/status.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d.pop("mode"); d["schema"] = 3
+open(sys.argv[2], "w").write(json.dumps(d))
+PY
+  assert_eq "a schema-3 record reads as schema 4, branch mode" "4 branch False" \
+    "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; s = R.read_status(sys.argv[2]); print(s["schema"], s["mode"], R.is_on_main(s))' \
+       "$ws/.workspace/scripts" "$v3_rd" 2>&1)"
   local v1_rd="$SANDBOX/runs-v1"; mkdir -p "$v1_rd"
   python3 - "$rd/status.json" "$v1_rd/status.json" <<'PY'
 import json, sys
-d = json.load(open(sys.argv[1])); d.pop("ended_at"); d["schema"] = 1
+d = json.load(open(sys.argv[1])); d.pop("ended_at"); d.pop("mode"); d["schema"] = 1
 open(sys.argv[2], "w").write(json.dumps(d))
 PY
   local v1_hash; v1_hash=$(file_hash "$v1_rd/status.json")
-  assert_eq "a schema-1 record reads as schema 3, not ended" "3 None False" \
-    "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; s = R.read_status(sys.argv[2]); print(s["schema"], s["ended_at"], R.is_ended(s))' \
+  assert_eq "a schema-1 record reads as schema 4, branch mode, not ended" "4 branch None False" \
+    "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; s = R.read_status(sys.argv[2]); print(s["schema"], s["mode"], s["ended_at"], R.is_ended(s))' \
        "$ws/.workspace/scripts" "$v1_rd" 2>&1)"
   assert_eq "...and the read leaves the file as it was" "$v1_hash" "$(file_hash "$v1_rd/status.json")"
   sed -i.bak 's/"schema": 1/"schema": 2/' "$v1_rd/status.json"; rm -f "$v1_rd/status.json.bak"
@@ -2867,7 +2879,7 @@ test_start_work() {
   local t0 t1
   t0=$(python3 -c 'import time; print(time.time())')
   out=$(cd "$ws" && PATH="$stub:$PATH" STUB_LOG="$log" STUB_GATE="$gate" \
-        make start-work ARGS="alpha 31 --title 'Add a reset email' --prompt-file $brief" 2>&1); rc=$?
+        make start-work ARGS="alpha 31 --branch --title 'Add a reset email' --prompt-file $brief" 2>&1); rc=$?
   t1=$(python3 -c 'import time; print(time.time())')
   assert_eq "make start-work exits 0" "0" "$rc"
   assert_eq "...and returns while turn 1 is still held open (done-when 8)" "running" \
@@ -2957,7 +2969,7 @@ $(cat "$brief")" "$got"
   local L="$ws/.workspace/runs/worktrees.json"
   before=$(file_hash "$L")
   assert_fails "a second launch of the same task the same day is refused" \
-    env PATH="$stub:$PATH" python3 "$S/start-work.py" alpha 31 --title T --prompt p
+    env PATH="$stub:$PATH" python3 "$S/start-work.py" alpha 31 --branch --title T --prompt p
   assert_eq "...before add-worktree runs" "$before" "$(file_hash "$L")"
 
   # --- turn 2 through the same script, resumed (004 reuses it) ---
@@ -2978,7 +2990,7 @@ $(cat "$brief")" "$got"
   start_run() {
     local task=$1; shift
     (cd "$ws" && env PATH="$stub:$PATH" "$@" \
-       python3 "$S/start-work.py" alpha "$task" --title "Task $task" --prompt "go $task" >/dev/null 2>&1)
+       python3 "$S/start-work.py" alpha "$task" --branch --title "Task $task" --prompt "go $task" >/dev/null 2>&1)
     printf '%s\n' "$ws/.workspace/runs/$day-alpha-$task"
   }
   local r
@@ -3013,7 +3025,7 @@ $(cat "$brief")" "$got"
     "$(echo $(run_field "$r" state) $(run_field "$r" exit_code) $(run_field "$r" pid))"
   # kill on the turn script itself: it passes the signal on, then records.
   out=$(cd "$ws" && PATH="$stub:$PATH" STUB_GATE="$gate" \
-        python3 "$S/start-work.py" alpha 47 --title T --prompt p 2>&1)
+        python3 "$S/start-work.py" alpha 47 --branch --title T --prompt p 2>&1)
   r="$ws/.workspace/runs/$day-alpha-47"; wait_for 10 run_has_pid "$r"
   local driver; driver=$(printf '%s\n' "$out" | sed -n 's/.*turn script *PID \([0-9]*\).*/\1/p')
   kill "$driver"
@@ -3138,8 +3150,8 @@ PY
 
   turn_run "$(printf "$report" done)"
   assert_eq "a done report: finished, exit 0, pid null" "finished 0 1 None" "$(fields)"
-  assert_succeeds "...and the record is valid, schema 3" python3 -c \
-    'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; assert R.read_status(sys.argv[2])["schema"] == 3' \
+  assert_succeeds "...and the record is valid, schema 4" python3 -c \
+    'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; assert R.read_status(sys.argv[2])["schema"] == 4' \
     "$S" "$runs/$id"
   turn_run "$(printf "$report" blocked)"
   assert_eq "a blocked report on a resumed turn: waiting" "waiting 0 2 None" "$(fields)"
@@ -3492,7 +3504,7 @@ test_run_end() {
   launch() { # launch <task> [env...]
     local task=$1; shift
     (cd "$ws" && env PATH="$stub:$PATH" STUB_REPLY="$done_reply" "$@" \
-       python3 "$S/start-work.py" alpha "$task" --title "Task $task" --prompt "go" >/dev/null 2>&1)
+       python3 "$S/start-work.py" alpha "$task" --branch --title "Task $task" --prompt "go" >/dev/null 2>&1)
   }
   launch 41; launch 42
   launch 43 STUB_GATE="$gate"
@@ -3500,8 +3512,8 @@ test_run_end() {
   wait_for 10 run_has_pid "$runs/$R3"
   assert_eq "fixture: two finished runs and one held running" "finished finished running" \
     "$(echo $(run_field "$runs/$R1" state) $(run_field "$runs/$R2" state) $(run_field "$runs/$R3" state))"
-  assert_eq "fixture: new records are schema 3, not ended" "3 None" \
-    "$(echo $(run_field "$runs/$R1" schema) $(run_field "$runs/$R1" ended_at))"
+  assert_eq "fixture: new records are schema 4, branch mode, not ended" "4 branch None" \
+    "$(echo $(run_field "$runs/$R1" schema) $(run_field "$runs/$R1" mode) $(run_field "$runs/$R1" ended_at))"
 
   # --- run-end refusals: non-zero, nothing changed ---
   h0=$(file_hash "$runs/$R3/status.json")
@@ -3671,6 +3683,218 @@ PY
 }
 
 # ---------------------------------------------------------------------------
+# 8y. On-main runs and the merge on request (dispatch 013, decisions 25, 26)
+#
+# start-work.py runs on the repo's main checkout by default: no worktree, no
+# local-list entry, at most one open on-main run per repo, and only from a
+# clean main checkout on its default branch. --branch opts in to the worktree.
+# run-end on an on-main run removes nothing. run-merge.py fast-forwards the
+# main checkout to a finished branch run's branch, refuses everything else,
+# and never pushes. `claude` is the 8w STUB.
+# ---------------------------------------------------------------------------
+test_on_main_and_merge() {
+  section "8y. On-main runs and the merge on request (dispatch 013)"
+  local ws; ws=$(new_ws ws-onmain)
+  local S="$ws/.workspace/scripts" runs="$ws/.workspace/runs"
+  local bare="$SANDBOX/origin-onmain.git"
+  bare_origin "$bare"
+  python3 "$S/add-repo.py" "$bare" --name alpha >/dev/null 2>&1
+  git -C "$ws/alpha" add -A
+  git -C "$ws/alpha" -c user.email="$TEST_AUTHOR" -c user.name=Dev \
+    commit -qm "docs(claude): commit-discipline kernel"
+  git -C "$ws/alpha" push -q origin main
+  git -C "$ws" add -A
+  git -C "$ws" -c user.email="$TEST_AUTHOR" -c user.name=Dev commit -qm "workspace: add alpha"
+  local origin0; origin0=$(git -C "$bare" for-each-ref --format='%(refname) %(objectname)')
+
+  local stub="$SANDBOX/onmain-stub-bin"; write_dispatch_stub "$stub"
+  local log="$SANDBOX/onmain-stub.log" gate="$SANDBOX/onmain-stub.gate"
+  rm -f "$log" "$gate"
+  local done_reply; done_reply=$(printf 'Done.\n\n### Child report\n- **Status:** done')
+  local day; day=$(python3 -c 'import datetime; print(datetime.date.today().isoformat())')
+  local A="$ws/alpha" Ap; Ap=$(cd "$ws/alpha" && pwd -P)
+  local out rc h0
+
+  # sw <args...> — start-work with the stub on PATH; output to stdout.
+  sw() { (cd "$ws" && env PATH="$stub:$PATH" STUB_LOG="$log" STUB_REPLY="$done_reply" \
+            ${SW_ENV:-} python3 "$S/start-work.py" "$@" 2>&1); }
+  commit_in() { # commit_in <dir> <file> — one commit by the test author
+    printf '%s\n' "$2" > "$1/$2"
+    git -C "$1" add "$2"
+    git -C "$1" -c user.email="$TEST_AUTHOR" -c user.name=Dev commit -qm "feat(x): add $2"
+  }
+
+  # --- on-main is the default: no worktree, no local entry ---
+  out=$(SW_ENV="STUB_GATE=$gate" sw alpha 61 --title "On main" --prompt "go 61"); rc=$?
+  printf '%s\n' "$out" | sed 's/^/      /'
+  local M1="$runs/$day-alpha-61"
+  assert_eq "start-work with no --branch exits 0" "0" "$rc"
+  assert_grep "...and says it runs on main, with no worktree" 'main checkout .*no worktree' \
+    <(printf '%s\n' "$out")
+  assert_no_file "...makes no worktree folder" "$ws/alpha-work-61"
+  assert_eq "...adds no local-list entry" "[]" \
+    "$(cd "$S" && python3 -c 'import _runs_lib as R; print(R.read_worktrees())')"
+  assert_eq "...makes no branch" "" "$(git -C "$A" branch --list 'work/*')"
+  assert_eq "the record says mode main, the main checkout and its default branch" \
+    "4 main $Ap main" \
+    "$(echo $(run_field "$M1" schema) $(run_field "$M1" mode) $(run_field "$M1" worktree) $(run_field "$M1" branch))"
+  local listed; listed=$(python3 "$S/parent-instructions.py" list "$A")
+  assert_eq "settings.json lists the parent files of the main checkout" "claudeMdExcludes
+$listed" \
+    "$(python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+print(" ".join(sorted(d))); print("\n".join(d["claudeMdExcludes"]))' "$M1/settings.json" 2>&1)"
+  wait_for 10 run_has_pid "$M1"
+  assert_eq "...and claude runs in the main checkout" "$Ap" \
+    "$(python3 -c 'import json, sys; print(json.loads(open(sys.argv[1]).readline())["cwd"])' "$log")"
+  assert_no_grep "...never with bypassPermissions" 'bypassPermissions' "$log"
+  assert_empty "the launch changes no tracked wrapper file" "$(git -C "$ws" status --porcelain)"
+  assert_empty "...and leaves the main checkout clean" "$(git -C "$A" status --porcelain)"
+
+  # --- at most one open on-main run per repo ---
+  local L="$runs/worktrees.json"
+  out=$(sw alpha 62 --title T --prompt p); rc=$?
+  if [ "$rc" -ne 0 ]; then ok "a second on-main run of the same repo is refused"; else bad "a second on-main run of the same repo is refused" "$out"; fi
+  assert_grep "...naming the open run" "$day-alpha-61 is an open on-main run of alpha" <(printf '%s\n' "$out")
+  assert_no_file "...and nothing is made" "$runs/$day-alpha-62"
+  # It is refused while the first run waits for a reply, too: open, not running.
+  touch "$gate"; wait_for 10 run_not_running "$M1"; rm -f "$gate"
+  assert_fails "...and while the first run is finished but not ended" \
+    sh -c "cd '$ws' && PATH='$stub:$PATH' python3 '$S/start-work.py' alpha 62 --title T --prompt p"
+  assert_no_file "...still nothing made" "$runs/$day-alpha-62"
+
+  # A branch run of the same repo may run beside it: its own worktree.
+  out=$(sw alpha 63 --branch --title "Beside" --prompt p); rc=$?
+  assert_eq "a --branch run of the same repo starts while the on-main run is open" "0" "$rc"
+  assert_file "...in its own worktree" "$ws/alpha-work-63/.git"
+  wait_for 10 run_not_running "$runs/$day-alpha-63"
+  assert_eq "...recorded as mode branch" "branch work/63" \
+    "$(echo $(run_field "$runs/$day-alpha-63" mode) $(run_field "$runs/$day-alpha-63" branch))"
+  assert_fails "--base without --branch is refused" \
+    sh -c "cd '$ws' && PATH='$stub:$PATH' python3 '$S/start-work.py' alpha 64 --title T --prompt p --base main"
+
+  # --- run-end on an on-main run: ended, nothing removed ---
+  local head_a; head_a=$(git -C "$A" rev-parse HEAD)
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-end RUN=$day-alpha-61 2>&1); rc=$?
+  printf '%s\n' "$out" | sed 's/^/      /'
+  assert_eq "make run-end on an on-main run exits 0" "0" "$rc"
+  assert_grep "...and says nothing was removed" 'ran on main: no worktree to remove' <(printf '%s\n' "$out")
+  assert_eq "...the record keeps its state and gets ended_at" "finished True" \
+    "$(run_field "$M1" state) $([ "$(run_field "$M1" ended_at)" != None ] && echo True || echo False)"
+  assert_file "...the main checkout is still there" "$A/.git"
+  assert_eq "...on the same commit, still clean" "$head_a" "$(git -C "$A" rev-parse HEAD)"
+  assert_empty "...with nothing changed in it" "$(git -C "$A" status --porcelain)"
+  assert_grep "...and the branch run's entry is untouched" '"name": "alpha-work-63"' "$L"
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-status RUN=$day-alpha-61 2>&1)
+  assert_grep "make run-status says it ran on main" '^ended: yes, at .* It ran on main; nothing was removed\.$' <(printf '%s\n' "$out")
+
+  # --- the main checkout must be clean and on its default branch ---
+  printf 'scratch\n' > "$A/scratch.txt"
+  out=$(sw alpha 65 --title T --prompt p); rc=$?
+  if [ "$rc" -ne 0 ]; then ok "an on-main start with a dirty main checkout is refused"; else bad "an on-main start with a dirty main checkout is refused" "$out"; fi
+  assert_grep "...and says dirty" 'is dirty' <(printf '%s\n' "$out")
+  assert_no_file "...nothing made" "$runs/$day-alpha-65"
+  rm -f "$A/scratch.txt"
+  git -C "$A" checkout -q -b side
+  out=$(sw alpha 65 --title T --prompt p); rc=$?
+  if [ "$rc" -ne 0 ]; then ok "an on-main start off the default branch is refused"; else bad "an on-main start off the default branch is refused" "$out"; fi
+  assert_grep "...and names the branch it is on" "on 'side', not on its default branch 'main'" <(printf '%s\n' "$out")
+  assert_no_file "...nothing made" "$runs/$day-alpha-65"
+  git -C "$A" checkout -q main; git -C "$A" branch -q -D side
+
+  # An unreadable record that may be an on-main run of the repo is refused.
+  mkdir -p "$runs/$day-alpha-zz"; printf 'not json\n' > "$runs/$day-alpha-zz/status.json"
+  out=$(sw alpha 65 --title T --prompt p); rc=$?
+  if [ "$rc" -ne 0 ]; then ok "an unreadable run folder of the repo blocks an on-main start"; else bad "an unreadable run folder of the repo blocks an on-main start" "$out"; fi
+  rm -rf "${runs:?}/$day-alpha-zz"
+
+  # Once the first on-main run ended, a new one may start.
+  out=$(sw alpha 65 --title "Second on main" --prompt p); rc=$?
+  assert_eq "after run-end, a new on-main run of the repo starts" "0" "$rc"
+  wait_for 10 run_not_running "$runs/$day-alpha-65"
+
+  # --- run-merge: refusals ---
+  local B63="$day-alpha-63" WT="$ws/alpha-work-63"
+  # merge_refused <label> <run> <pattern> — exit non-zero, the reason, main unchanged.
+  merge_refused() {
+    local main0; main0=$(git -C "$A" rev-parse main)
+    out=$(cd "$ws" && PATH="$stub:$PATH" make run-merge RUN="$2" 2>&1); rc=$?
+    if [ "$rc" -ne 0 ]; then ok "$1"; else bad "$1" "$out"; fi
+    assert_grep "...says why" "$3" <(printf '%s\n' "$out")
+    assert_eq "...and main is unchanged" "$main0" "$(git -C "$A" rev-parse main)"
+  }
+  merge_refused "run-merge refuses an on-main run" "$day-alpha-65" 'ran on main'
+  assert_fails "run-merge refuses no RUN" sh -c "cd '$ws' && make run-merge"
+  assert_fails "run-merge refuses an unknown run" sh -c "cd '$ws' && make run-merge RUN=2026-01-01-alpha-zz"
+  # A branch run that is not finished: the child did not report done.
+  out=$(cd "$ws" && env PATH="$stub:$PATH" STUB_REPLY="A question?" \
+          python3 "$S/start-work.py" alpha 66 --branch --title T --prompt p 2>&1)
+  wait_for 10 run_not_running "$runs/$day-alpha-66"
+  commit_in "$ws/alpha-work-66" w66.txt
+  merge_refused "run-merge refuses a waiting run" "$day-alpha-66" 'is waiting, not finished'
+  # A running branch run.
+  out=$(cd "$ws" && env PATH="$stub:$PATH" STUB_GATE="$gate" STUB_REPLY="$done_reply" \
+          python3 "$S/start-work.py" alpha 67 --branch --title T --prompt p 2>&1)
+  wait_for 10 run_has_pid "$runs/$day-alpha-67"
+  merge_refused "run-merge refuses a running run" "$day-alpha-67" 'is running'
+  touch "$gate"; wait_for 10 run_not_running "$runs/$day-alpha-67"; rm -f "$gate"
+
+  commit_in "$WT" w63.txt
+  printf 'scratch\n' > "$WT/scratch.txt"
+  merge_refused "run-merge refuses a dirty worktree" "$B63" "worktree .* is dirty"
+  rm -f "$WT/scratch.txt"
+  printf 'scratch\n' > "$A/scratch.txt"
+  merge_refused "run-merge refuses a dirty main checkout" "$B63" "alpha is dirty"
+  rm -f "$A/scratch.txt"
+  git -C "$A" checkout -q -b side
+  merge_refused "run-merge refuses a main checkout off its default branch" "$B63" "not on its default branch 'main'"
+  git -C "$A" checkout -q main; git -C "$A" branch -q -D side
+
+  # An on-main run of the repo is running: its child works in the checkout.
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-end RUN=$day-alpha-65 2>&1)
+  out=$(SW_ENV="STUB_GATE=$gate" sw alpha 68 --title T --prompt p)
+  wait_for 10 run_has_pid "$runs/$day-alpha-68"
+  merge_refused "run-merge refuses while an on-main run of the repo is running" "$B63" "on-main run .*-alpha-68 of alpha is running"
+  touch "$gate"; wait_for 10 run_not_running "$runs/$day-alpha-68"; rm -f "$gate"
+
+  # --- run-merge: a fast-forward ---
+  local tip; tip=$(git -C "$WT" rev-parse HEAD)
+  h0=$(file_hash "$runs/$B63/status.json")
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-merge RUN=$B63 2>&1); rc=$?
+  printf '%s\n' "$out" | sed 's/^/      /'
+  assert_eq "make run-merge on a finished branch run exits 0" "0" "$rc"
+  assert_eq "...main is fast-forwarded to the run branch" "$tip" "$(git -C "$A" rev-parse main)"
+  assert_eq "...with no merge commit: main's tip is the branch's own commit" "$tip $tip" \
+    "$(git -C "$A" rev-parse main) $(git -C "$A" rev-parse work/63)"
+  assert_file "...the work is in the main checkout" "$A/w63.txt"
+  assert_grep "...and it says it did not push" 'not pushed' <(printf '%s\n' "$out")
+  assert_eq "...the run is not ended, the record unchanged" "$h0" "$(file_hash "$runs/$B63/status.json")"
+  assert_file "...the worktree stays until run-end" "$WT/.git"
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-end RUN=$B63 2>&1); rc=$?
+  assert_eq "run-end after the merge removes the worktree" "0 False" \
+    "$rc $([ -e "$WT" ] && echo True || echo False)"
+
+  # Not a fast-forward: main moved on after the branch started.
+  out=$(cd "$ws" && env PATH="$stub:$PATH" STUB_REPLY="$done_reply" \
+          python3 "$S/start-work.py" alpha 69 --branch --title T --prompt p 2>&1)
+  wait_for 10 run_not_running "$runs/$day-alpha-69"
+  commit_in "$ws/alpha-work-69" w69.txt
+  commit_in "$A" main-only.txt
+  local b69; b69=$(git -C "$A" rev-parse work/69)
+  merge_refused "run-merge refuses a merge that is not a fast-forward" "$day-alpha-69" 'not a fast-forward'
+  assert_eq "...and does not rebase the run branch" "$b69" "$(git -C "$A" rev-parse work/69)"
+  assert_fails "...or bring its work into main" git -C "$A" merge-base --is-ancestor "$b69" main
+  assert_empty "...and leaves the main checkout clean" "$(git -C "$A" status --porcelain)"
+
+  # --- no command pushed ---
+  assert_eq "no verb pushed: the origin's refs are as they were" "$origin0" \
+    "$(git -C "$bare" for-each-ref --format='%(refname) %(objectname)')"
+  assert_empty "...and the wrapper's git status is clean" "$(git -C "$ws" status --porcelain)"
+  assert_empty "...and no temporary file is left" "$(find "$runs" -name '.*.tmp')"
+}
+
+# ---------------------------------------------------------------------------
 # 9. Push round-trip against a LOCAL bare remote (no network)
 # ---------------------------------------------------------------------------
 test_local_remote() {
@@ -3825,6 +4049,11 @@ test_github_remote() {
 # 005: after turn 2, `make run-end` ends the run. The worktree and its local
 # entry go; the branch and the run folder stay.
 #
+# 013 (decision 26): the run above opts in with --branch. A second, one-turn
+# run uses the default on-main mode: it runs in the child's main checkout,
+# makes no worktree, passes the marker test there, and `make run-end` ends it
+# with nothing removed.
+#
 # Clean-up: the test deletes the run's transcript, then every project folder
 # under ~/.claude/projects/ whose name is this test's temporary path, encoded.
 # The mktemp name is unique, so no other folder can match.
@@ -3868,7 +4097,7 @@ test_live_start_work() {
 ### Child report
 - **Status:** needs-decision"
   local out rc
-  out=$(cd "$ws" && python3 "$S/start-work.py" kid 1 --title "Live marker check" --prompt "$prompt" 2>&1); rc=$?
+  out=$(cd "$ws" && python3 "$S/start-work.py" kid 1 --branch --title "Live marker check" --prompt "$prompt" 2>&1); rc=$?
   assert_eq "live: start-work exits 0" "0" "$rc"
   local rd; rd=$(ls -d "$ws"/.workspace/runs/*-kid-1 2>/dev/null | head -1)
   local sid; sid=$(run_field "$rd" session_id)
@@ -3995,7 +4224,42 @@ print(sum(1 for e in json.load(sys.stdin) if e.get("name") == sys.argv[1]))' "$n
   out=$(cd "$ws" && make runs 2>&1)
   assert_no_grep "live: make runs hides the ended run" "^$rid " <(printf '%s\n' "$out")
 
-  # Clean-up: the transcript, then the project folders of this test's paths.
+  # 013: one on-main run (the default; decision 26). One turn, ending on done.
+  local mprompt="Do not use any tools. List every phrase of the form WORD-MARKER-WORD that appears in your instructions or context, one per line, or reply NONE. Then end your reply with these two lines, exactly as written:
+### Child report
+- **Status:** done"
+  local kid_head; kid_head=$(git -C "$ws/kid" rev-parse HEAD)
+  out=$(cd "$ws" && python3 "$S/start-work.py" kid 2 --title "Live on-main check" --prompt "$mprompt" 2>&1); rc=$?
+  printf '%s\n' "$out" | sed 's/^/      /'
+  assert_eq "live: an on-main start-work exits 0 (013)" "0" "$rc"
+  local mrd; mrd=$(ls -d "$ws"/.workspace/runs/*-kid-2 2>/dev/null | head -1)
+  local msid; msid=$(run_field "$mrd" session_id)
+  assert_no_file "live: ...and makes no worktree" "$ws/kid-work-2"
+  assert_eq "live: ...the record says mode main, in the main checkout" "main $ws/kid" \
+    "$(run_field "$mrd" mode) $(run_field "$mrd" worktree)"
+  wait_for 300 run_exited "$mrd"
+  printf '      %s\n' "on-main result:"; python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("result"))' \
+    "$mrd/turns/1.json" 2>&1 | sed 's/^/        /'
+  assert_eq "live: the on-main turn ended on done: finished, exit 0" "finished 0" \
+    "$(echo $(run_field "$mrd" state) $(run_field "$mrd" exit_code))"
+  local menc; menc=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9]", "-", sys.argv[1]))' "$ws/kid")
+  assert_file "live: ...the transcript is under the main checkout's project folder" \
+    "$HOME/.claude/projects/$menc/$msid.jsonl"
+  python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("result"))' "$mrd/turns/1.json" > "$res" 2>&1
+  assert_grep    "live: on main, the child sees its own CLAUDE.md (control)" 'CHILD-MARKER-DOGWOOD' "$res"
+  assert_no_grep "live: ...not the wrapper's CLAUDE.md" 'WRAPPER-MARKER-CEDAR' "$res"
+  assert_no_grep "live: ...not a parent CLAUDE.md" 'PARENT-MARKER-ALDER' "$res"
+  assert_no_grep "live: ...not a parent .claude/CLAUDE.md" 'DOTCLAUDE-MARKER-BIRCH' "$res"
+  out=$(cd "$ws" && make run-end RUN="$(basename "$mrd")" 2>&1); rc=$?
+  printf '%s\n' "$out" | sed 's/^/      /'
+  assert_eq "live: make run-end on the on-main run exits 0 and marks it ended" "0 True" \
+    "$rc $([ "$(run_field "$mrd" ended_at)" != None ] && echo True || echo False)"
+  assert_eq "live: ...the main checkout is on the same commit" "$kid_head" "$(git -C "$ws/kid" rev-parse HEAD)"
+  assert_file "live: ...and is still there" "$ws/kid/.git"
+  assert_empty "live: ...and the wrapper's git status is clean" "$(git -C "$ws" status --porcelain)"
+  rm -f "$HOME/.claude/projects/$menc/$msid.jsonl"
+
+  # Clean-up: the transcripts, then the project folders of this test's paths.
   rm -f "$HOME/.claude/projects/$enc/$sid.jsonl"
   local tenc; tenc=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9]", "-", sys.argv[1]))' "$tmp")
   local proj
@@ -4049,6 +4313,7 @@ main() {
   test_turn_end_state
   test_run_status_and_reply
   test_run_end
+  test_on_main_and_merge
   test_local_remote
   test_github_remote
   test_live_start_work

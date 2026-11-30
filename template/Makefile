@@ -10,7 +10,7 @@ SCRIPTS := .workspace/scripts
 .PHONY: help guide status bootstrap guard hook hook-check readme readme-check replan \
         new-work run run-dry aggregate pull add-repo delete-repo mute-repo \
         add-worktree remove-worktree start-work runs run-status run-reply \
-        run-end run-stop runs-clean \
+        run-merge run-end run-stop runs-clean \
         routine-registered routine-check routine-flags inject-kernel kernel-check \
         kernel-opt-out kernel-opt-in
 
@@ -83,9 +83,11 @@ add-worktree: ## make + list (machine-local) a short-lived worktree on a new bra
 remove-worktree: ## remove a work-start worktree + its local entry, keeping the branch   ARGS="<name>"
 	@python3 $(SCRIPTS)/remove-worktree.py $(ARGS)
 
-# Work start (dispatch 002): worktree + run directory + turn 1 in the background.
+# Work start (dispatch 002, 013): run directory + turn 1 in the background.
+# On-main by default (decision 26): the child runs in the repo's main checkout.
+# --branch opts in to a new work/<task> branch in its own worktree.
 # Returns at once; the run's record is .workspace/runs/<id>/status.json.
-start-work: ## start a background child on a task in a new worktree   ARGS="<repo> <task> --title T --prompt-file F"
+start-work: ## start a background child on a task, on main (or --branch: own worktree)   ARGS="<repo> <task> --title T --prompt-file F [--branch]"
 	@python3 $(SCRIPTS)/start-work.py $(ARGS)
 
 # Run status and replies (dispatch 004). Read-only except run-reply. The reply
@@ -102,11 +104,17 @@ run-reply: ## send a reply as the run's next turn, in the background   RUN=<id> 
 	@test -n "$(RUN)" -a -n "$(FILE)" || { echo "usage: make run-reply RUN=<run-id> FILE=<reply-file> (FILE=- reads stdin)" >&2; exit 2; }
 	@python3 $(SCRIPTS)/run-reply.py "$(RUN)" --file "$(FILE)"
 
-# End of run (dispatch 005, decision 24). The leader never merges or pushes.
+# End of run (dispatch 005, 013; decisions 24-26). Nothing here pushes.
+# run-merge fast-forwards main to a finished branch run, ONLY when the owner
+# asks (decision 25); anything else goes back to the owner.
 # run-end removes the worktree (dirty refused, branch kept) and marks the run
 # ended; the folder stays. run-stop clears a MISMATCH and never kills anything.
 # runs-clean only lists unless ARGS="--yes".
-run-end: ## after the merge: remove the run's worktree (branch kept), mark it ended   RUN=<id>
+run-merge: ## owner asked: fast-forward main to a finished branch run (never pushes)   RUN=<id>
+	@test -n "$(RUN)" || { echo "usage: make run-merge RUN=<run-id>" >&2; exit 2; }
+	@python3 $(SCRIPTS)/run-merge.py "$(RUN)"
+
+run-end: ## end a run: mark it ended; a branch run's worktree goes (branch kept)   RUN=<id>
 	@test -n "$(RUN)" || { echo "usage: make run-end RUN=<run-id>" >&2; exit 2; }
 	@python3 $(SCRIPTS)/run-end.py "$(RUN)"
 
