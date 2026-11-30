@@ -10,7 +10,8 @@ SCRIPTS := .workspace/scripts
 .PHONY: help guide status bootstrap guard hook hook-check readme readme-check replan \
         new-work run run-dry aggregate pull add-repo delete-repo mute-repo \
         add-worktree remove-worktree start-work runs run-status run-reply \
-        run-merge run-end run-stop runs-clean \
+        run-merge run-end run-stop runs-clean runs-alert runs-alert-install \
+        runs-alert-remove \
         routine-registered routine-check routine-flags inject-kernel kernel-check \
         kernel-opt-out kernel-opt-in
 
@@ -124,6 +125,20 @@ run-stop: ## clear a stuck MISMATCH run (running, no live process) to stopped   
 
 runs-clean: ## list (or with --yes delete) ended run folders past retention   ARGS="[--days N] [--yes]"
 	@python3 $(SCRIPTS)/runs-clean.py $(ARGS)
+
+# The push alert (dispatch 011, decision 29): a macOS launchd job runs
+# runs-alert.py every run_alert_interval_seconds (default 180) and posts a
+# notification when a run turns waiting/finished/stopped, shows MISMATCH, or
+# passes the age limit. No Claude call. One plist per workspace, under
+# ~/Library/LaunchAgents/; install and remove are idempotent.
+runs-alert: ## check the runs once and notify on a change (what the launchd job runs)
+	@python3 $(SCRIPTS)/runs-alert.py check
+
+runs-alert-install: ## load this workspace's launchd push alert (macOS; re-run after an interval change)
+	@python3 $(SCRIPTS)/runs-alert.py install
+
+runs-alert-remove: ## unload this workspace's launchd push alert and delete its plist
+	@python3 $(SCRIPTS)/runs-alert.py remove
 
 # Phase two of registration: the repo is in the routine's `sources`.
 #

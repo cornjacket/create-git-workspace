@@ -25,6 +25,10 @@
 #                     `waiting` run older than this. Default 60.
 #   run_recent_minutes OPTIONAL. The watch view marks a `finished` run younger
 #                     than this as `new`, and dims an older one. Default 120.
+#                     The push alert uses run_age_limit_minutes too.
+#   run_alert_interval_seconds OPTIONAL. Seconds between two checks of the
+#                     push alert's launchd job (`make runs-alert-install`,
+#                     dispatch 011). Default 180. Reinstall after a change.
 
 name: {{WORKSPACE_NAME}}
 git_author:
@@ -35,3 +39,4 @@ generator_version: {{GENERATOR_VERSION}}
 # run_watch_interval_seconds: 10
 # run_age_limit_minutes: 60
 # run_recent_minutes: 120
+# run_alert_interval_seconds: 180

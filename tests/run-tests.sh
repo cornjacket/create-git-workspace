@@ -93,6 +93,7 @@ EXPECTED_TRACKED="\
 .workspace/scripts/run-stop.py
 .workspace/scripts/run-turn.py
 .workspace/scripts/run.py
+.workspace/scripts/runs-alert.py
 .workspace/scripts/runs-clean.py
 .workspace/scripts/runs.py
 .workspace/scripts/start-work.py
@@ -4173,6 +4174,247 @@ PY
 }
 
 # ---------------------------------------------------------------------------
+# 8z3. The push alert (dispatch 011, decision 29)
+#
+# `runs-alert.py check` reads the open runs with the reader behind `make runs`
+# and posts one notification per change. `osascript` and `launchctl` are
+# stubs on PATH, and HOME is a temp folder: the suite loads no real launchd
+# job and posts no real notification. A run that is `running` and not a
+# MISMATCH needs a live process whose command names claude: a `sleep` with
+# argv[0] `claude-alert-stub`.
+# ---------------------------------------------------------------------------
+write_alert_stubs() { # write_alert_stubs <dir>
+  mkdir -p "$1"
+  cat > "$1/osascript" <<'PY'
+#!/usr/bin/env python3
+# Stub osascript: logs the notification's (title, message); STUB_NOTIFY_FAIL fails it.
+import json, os, sys
+a = sys.argv[1:]
+if os.environ.get("STUB_NOTIFY_FAIL"):
+    print("execution error: stub", file=sys.stderr); sys.exit(1)
+with open(os.environ["STUB_NOTIFY_LOG"], "a") as f:
+    f.write(json.dumps({"title": a[-1], "message": a[-2]}) + "\n")
+PY
+  cat > "$1/launchctl" <<'PY'
+#!/usr/bin/env python3
+# Stub launchctl: logs argv; a loaded job is a marker file in STUB_LAUNCHD_DIR.
+import os, sys
+a = sys.argv[1:]
+d = os.environ["STUB_LAUNCHD_DIR"]
+with open(os.path.join(d, "calls.log"), "a") as f:
+    f.write(" ".join(a) + "\n")
+def marker(label): return os.path.join(d, label + ".loaded")
+if a[0] == "print":
+    sys.exit(0 if os.path.exists(marker(a[1].rsplit("/", 1)[1])) else 113)
+if a[0] == "bootstrap":
+    label = os.path.basename(a[2])[:-len(".plist")]
+    if os.path.exists(marker(label)):
+        print("Bootstrap failed: 5: Input/output error", file=sys.stderr); sys.exit(5)
+    open(marker(label), "w").close(); sys.exit(0)
+if a[0] == "bootout":
+    m = marker(a[1].rsplit("/", 1)[1])
+    if not os.path.exists(m):
+        print("Boot-out failed: 3: No such process", file=sys.stderr); sys.exit(3)
+    os.unlink(m); sys.exit(0)
+sys.exit(64)
+PY
+  chmod +x "$1/osascript" "$1/launchctl"
+}
+
+test_push_alert() {
+  section "8z3. The push alert (dispatch 011, decision 29)"
+  local ws; ws=$(new_ws ws-alert)
+  local S="$ws/.workspace/scripts" runs="$ws/.workspace/runs"
+  local stub="$SANDBOX/alert-stub-bin"; write_alert_stubs "$stub"
+  local nlog="$SANDBOX/alert-notify.log" ld="$SANDBOX/alert-launchd"
+  local home="$SANDBOX/alert-home"
+  rm -rf "$nlog" "$ld" "$home"; mkdir -p "$ld" "$home"; : > "$nlog"
+  local seen="$runs/.alert-seen.json" out rc
+
+  # A live process whose command names claude, for a `running` run that is
+  # not a MISMATCH.
+  bash -c 'exec -a claude-alert-stub sleep 600' &
+  local live=$!
+
+  # alert_check — one check through make, with the stubs; prints nothing on success.
+  alert_check() {
+    (cd "$ws" && PATH="$stub:$PATH" STUB_NOTIFY_LOG="$nlog" make runs-alert 2>&1)
+  }
+  notes() { wc -l < "$nlog" | tr -d ' '; }
+  # mka <id> <task> <state> <turn> <minutes-old> [pid] — write a run's record.
+  mka() {
+    mkdir -p "$runs/$1"
+    python3 - "$S" "$runs/$1" "$@" <<'PY'
+import json, os, sys, uuid; sys.path.insert(0, sys.argv[1]); import _runs_lib as R
+from datetime import datetime, timedelta, timezone
+rdir, _id, task, state, turn, mins = sys.argv[2:8]
+pid = int(sys.argv[8]) if len(sys.argv) > 8 else None
+f = os.path.join(rdir, R.STATUS_FILE)
+if not os.path.exists(f):
+    R.write_status(rdir, R.new_status(repo="kid", task=task, title=f"Alert task {task}",
+                   worktree="/nowhere", branch=f"work/{task}", session_id=str(uuid.uuid4())))
+d = json.load(open(f))
+d.update(state=state, turn=int(turn), pid=pid,
+         exit_code=None if state == "running" else 0,
+         result_file=None if state == "running" else f"turns/{turn}.json",
+         updated_at=(datetime.now(timezone.utc) - timedelta(minutes=int(mins))).isoformat(timespec="seconds"))
+open(f, "w").write(json.dumps(d))
+PY
+  }
+  end_run() { (cd "$S" && python3 -c 'import sys, _runs_lib as R; R.mark_ended(sys.argv[1])' "$runs/$1"); }
+
+  # --- no open run: nothing posted, exit 0 ---
+  out=$(alert_check); rc=$?
+  assert_eq "no open run: make runs-alert exits 0 and prints nothing" "0:" "$rc:$out"
+  assert_eq "...and posts nothing" "0" "$(notes)"
+
+  # --- first check with runs and no last-seen file: records, alerts for nothing ---
+  local A=2026-11-20-kid-a B=2026-11-21-kid-b C=2026-11-22-kid-c D=2026-11-23-kid-d E=2026-11-24-kid-e
+  mka $A a running 1 1 "$live"
+  mka $B b waiting 1 5
+  mka $C c finished 1 10
+  rm -f "$seen"
+  out=$(alert_check); rc=$?
+  assert_eq "first check: exit 0, no output" "0:" "$rc:$out"
+  assert_eq "...posts nothing (no replay of old results)" "0" "$(notes)"
+  assert_eq "...records every open run with state, turn, mismatch and over" \
+    "$A running 1 False False|$B waiting 1 False False|$C finished 1 False False" \
+    "$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1]))["runs"]
+print("|".join(" ".join([k] + [str(v[x]) for x in ("state", "turn", "mismatch", "over")]) for k, v in sorted(r.items())))' "$seen")"
+  local hashes
+  alert_check >/dev/null
+  assert_eq "a check with no change posts nothing" "0" "$(notes)"
+
+  # --- a state change alerts once, and names workspace, repo, title, state ---
+  mka $A a waiting 1 0
+  alert_check >/dev/null
+  assert_eq "running -> waiting posts one notification" "1" "$(notes)"
+  assert_eq "...titled workspace, repo, new state; the message names the task title" \
+    '{"title": "ws-alert: kid waiting", "message": "Alert task a (task a, turn 1)"}' "$(tail -1 "$nlog")"
+  alert_check >/dev/null
+  assert_eq "...and not again on the next check" "1" "$(notes)"
+  mka $A a running 2 0 "$live"
+  alert_check >/dev/null
+  assert_eq "a reply (running, turn 2) posts nothing" "1" "$(notes)"
+  mka $A a waiting 2 0
+  alert_check >/dev/null
+  assert_eq "a second waiting, on turn 2, alerts again" "2" "$(notes)"
+  mka $C c stopped 1 0
+  alert_check >/dev/null
+  assert_eq "finished -> stopped alerts" "ws-alert: kid stopped" \
+    "$(tail -1 "$nlog" | python3 -c 'import json,sys; print(json.load(sys.stdin)["title"])')"
+
+  # --- the age limit: once per crossing ---
+  local n; n=$(notes)
+  mka $B b waiting 1 61
+  alert_check >/dev/null; alert_check >/dev/null
+  assert_eq "a waiting run past the 60m limit alerts once over two checks" "$((n + 1))" "$(notes)"
+  assert_eq "...as 'waiting, over 60m'" "ws-alert: kid waiting, over 60m" \
+    "$(tail -1 "$nlog" | python3 -c 'import json,sys; print(json.load(sys.stdin)["title"])')"
+  mka $B b waiting 1 5;  alert_check >/dev/null
+  mka $B b waiting 1 90; alert_check >/dev/null
+  assert_eq "...and again after it drops under the limit and crosses it again" "$((n + 2))" "$(notes)"
+
+  # --- a MISMATCH alerts once, and only as MISMATCH ---
+  n=$(notes)
+  mka $D d running 1 90
+  alert_check >/dev/null; alert_check >/dev/null
+  assert_eq "a new run that is a MISMATCH alerts once, with no age alert too" "$((n + 1))" "$(notes)"
+  assert_eq "...as MISMATCH" "ws-alert: kid MISMATCH" \
+    "$(tail -1 "$nlog" | python3 -c 'import json,sys; print(json.load(sys.stdin)["title"])')"
+  mka $E e finished 1 0
+  alert_check >/dev/null
+  assert_eq "a run first seen already finished alerts" "ws-alert: kid finished" \
+    "$(tail -1 "$nlog" | python3 -c 'import json,sys; print(json.load(sys.stdin)["title"])')"
+  hashes=$(cat "$runs"/*/status.json | file_hash /dev/stdin)
+  alert_check >/dev/null
+  assert_eq "a check rewrites no status.json" "$hashes" "$(cat "$runs"/*/status.json | file_hash /dev/stdin)"
+
+  # --- ended runs drop out and alert for nothing; no open run is a no-op ---
+  mka $D d stopped 1 0; alert_check >/dev/null   # a MISMATCH run cannot be ended
+  n=$(notes)
+  local r; for r in $A $B $C $D $E; do end_run "$r" >/dev/null; done
+  alert_check >/dev/null
+  assert_eq "ending every run posts nothing" "$n" "$(notes)"
+  assert_eq "...and empties the last-seen runs" "{}" \
+    "$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["runs"]))' "$seen")"
+  local before; before=$(file_hash "$seen")
+  out=$(alert_check); rc=$?
+  assert_eq "no open run: exit 0, no output" "0:" "$rc:$out"
+  assert_eq "...and the last-seen file is not rewritten" "$before" "$(file_hash "$seen")"
+  assert_empty "no temporary file is left behind (atomic writes)" "$(ls -A "$runs" | grep '\.tmp$')"
+
+  # --- a failed notification and a bad config are logged, not crashed ---
+  mka 2026-11-25-kid-f f running 1 0 "$live"; alert_check >/dev/null
+  mka 2026-11-25-kid-f f waiting 1 0
+  out=$(cd "$ws" && PATH="$stub:$PATH" STUB_NOTIFY_LOG="$nlog" STUB_NOTIFY_FAIL=1 make runs-alert 2>&1); rc=$?
+  assert_eq "an osascript failure still exits 0" "0" "$rc"
+  assert_grep "...and the alert is in the log, marked not shown" \
+    'ALERT 2026-11-25-kid-f: ws-alert: kid waiting .*\[not shown: osascript failed' "$runs/.alert.log"
+  assert_grep "every alert is logged" "ALERT $A: ws-alert: kid waiting — Alert task a \(task a, turn 2\)" "$runs/.alert.log"
+  cp "$ws/.workspace/config.yml" "$SANDBOX/alert-config.bak"
+  printf 'run_age_limit_minutes: 0\n' >> "$ws/.workspace/config.yml"
+  out=$(cd "$ws" && PATH="$stub:$PATH" STUB_NOTIFY_LOG="$nlog" python3 "$S/runs-alert.py" 2>&1); rc=$?
+  assert_eq "a bad config value exits 1" "1" "$rc"
+  assert_no_grep "...with no traceback on the terminal" 'Traceback' <(printf '%s\n' "$out")
+  assert_grep "...and the error is in the log" 'ERROR check failed: RunStatusError: run_age_limit_minutes' "$runs/.alert.log"
+  cp "$SANDBOX/alert-config.bak" "$ws/.workspace/config.yml"
+  kill "$live" 2>/dev/null; wait "$live" 2>/dev/null
+
+  # --- install and remove: the plist, written to a temp HOME ---
+  local la="$home/Library/LaunchAgents" label="com.git-workspace.ws-alert.runs-alert"
+  local plist="$home/Library/LaunchAgents/com.git-workspace.ws-alert.runs-alert.plist"
+  local uid; uid=$(id -u)
+  aenv() { (cd "$ws" && HOME="$home" PATH="$stub:$PATH" STUB_LAUNCHD_DIR="$ld" STUB_NOTIFY_LOG="$nlog" "$@" 2>&1); }
+  rm -f "$seen"
+  n=$(notes)
+  out=$(aenv make runs-alert-install); rc=$?
+  printf '%s\n' "$out" | sed 's/^/      /'
+  assert_eq "make runs-alert-install exits 0" "0" "$rc"
+  assert_grep "...and prints what it installed" "^runs-alert: installed: $label$" <(printf '%s\n' "$out")
+  assert_file "...one plist under ~/Library/LaunchAgents, named for the workspace" "$plist"
+  assert_eq "...loaded with launchctl bootstrap gui/<uid>" "print gui/$uid/$label|bootstrap gui/$uid $plist" \
+    "$(paste -sd'|' "$ld/calls.log")"
+  assert_eq "the plist: label, interval 180, run at load, absolute paths to python, the script and the workspace" \
+    "$label 180 True True $(cd "$S" && pwd -P)/runs-alert.py check $(cd "$ws" && pwd -P) $(cd "$runs" && pwd -P)/.alert.log" \
+    "$(python3 -c '
+import os, plistlib, sys; p = plistlib.load(open(sys.argv[1], "rb")); a = p["ProgramArguments"]
+print(p["Label"], p["StartInterval"], p["RunAtLoad"], os.path.isabs(a[0]) and os.access(a[0], os.X_OK),
+      os.path.realpath(a[1]), a[2], os.path.realpath(p["WorkingDirectory"]),
+      os.path.realpath(os.path.dirname(p["StandardErrorPath"])) + "/" + os.path.basename(p["StandardErrorPath"]))' "$plist")"
+  assert_file "install records a baseline" "$seen"
+  assert_eq "...and posts nothing for runs already open" "$n" "$(notes)"
+
+  out=$(aenv make runs-alert-install); rc=$?
+  assert_eq "a second install exits 0" "0" "$rc"
+  assert_grep "...says it is already installed" "^runs-alert: already installed, unchanged: $label$" <(printf '%s\n' "$out")
+  assert_eq "...leaves one plist, loaded once" "1 1" \
+    "$(ls "$la" | wc -l | tr -d ' ') $(grep -c '^bootstrap ' "$ld/calls.log")"
+
+  printf 'run_alert_interval_seconds: 300\n' >> "$ws/.workspace/config.yml"
+  out=$(aenv make runs-alert-install); rc=$?
+  assert_grep "an interval change reinstalls it" "^runs-alert: updated: $label$" <(printf '%s\n' "$out")
+  assert_eq "...unloads, then loads the new plist with StartInterval 300" "bootout gui/$uid/$label|bootstrap gui/$uid $plist|300" \
+    "$(grep -E '^boot' "$ld/calls.log" | tail -2 | paste -sd'|' -)|$(python3 -c 'import plistlib,sys; print(plistlib.load(open(sys.argv[1],"rb"))["StartInterval"])' "$plist")"
+  printf 'run_alert_interval_seconds: 5\n' >> "$ws/.workspace/config.yml"
+  assert_fails "an interval under 10 s is refused" aenv make runs-alert-install
+  cp "$SANDBOX/alert-config.bak" "$ws/.workspace/config.yml"
+
+  local other="$la/com.git-workspace.other-ws.runs-alert.plist"
+  printf 'other workspace\n' > "$other"
+  out=$(aenv make runs-alert-remove); rc=$?
+  printf '%s\n' "$out" | sed 's/^/      /'
+  assert_eq "make runs-alert-remove exits 0" "0" "$rc"
+  assert_grep "...and prints what it removed" "^runs-alert: removed: $label$" <(printf '%s\n' "$out")
+  assert_no_file "...deletes this workspace's plist" "$plist"
+  assert_eq "...unloads it with launchctl bootout" "bootout gui/$uid/$label" "$(grep '^bootout' "$ld/calls.log" | tail -1)"
+  assert_eq "...and keeps another workspace's plist" "other workspace" "$(cat "$other")"
+  out=$(aenv make runs-alert-remove); rc=$?
+  assert_eq "a second remove exits 0 and does nothing" "0|runs-alert: not installed, nothing to remove: $label" "$rc|$out"
+  assert_empty "the push alert leaves the wrapper clean" "$(git -C "$ws" status --porcelain)"
+}
+
+# ---------------------------------------------------------------------------
 # 9. Push round-trip against a LOCAL bare remote (no network)
 # ---------------------------------------------------------------------------
 test_local_remote() {
@@ -4594,6 +4836,7 @@ main() {
   test_on_main_and_merge
   test_watch_view
   test_turn_env
+  test_push_alert
   test_local_remote
   test_github_remote
   test_live_start_work

@@ -1,6 +1,6 @@
 ---
 name: workspace-status
-description: Operate this git-workspace — the daily status run and its rollups, the remote /schedule routine and its sources list, the morning ff-only pull, the add/delete/mute repo verbs, and starting a background child on a task, on its own branch or on main (start-work), listing runs, reading a child's question, replying, merging a branch run on request, and ending or clearing a run (runs, run-status, run-reply, run-merge, run-end, run-stop, runs-clean). Use whenever adding or removing a tracked repo, setting up or debugging the scheduled routine, running or interpreting summary.md / daily-plan-summary.md, or working out which file the generator owns.
+description: Operate this git-workspace — the daily status run and its rollups, the remote /schedule routine and its sources list, the morning ff-only pull, the add/delete/mute repo verbs, and starting a background child on a task, on its own branch or on main (start-work), listing runs, reading a child's question, replying, merging a branch run on request, and ending or clearing a run (runs, run-status, run-reply, run-merge, run-end, run-stop, runs-clean), and the macOS push alert that notifies when a run needs you (runs-alert-install, runs-alert-remove). Use whenever adding or removing a tracked repo, setting up or debugging the scheduled routine, running or interpreting summary.md / daily-plan-summary.md, or working out which file the generator owns.
 ---
 
 # Workspace status subsystem
@@ -50,6 +50,13 @@ exactly one copy to keep correct.
   runs every N seconds with mode, age flags and token counts, until Ctrl-C;
   it makes no Claude call (guide §3). `make run-reply RUN=<id> FILE=<path>` sends
   the next turn and refuses a run that is still `running`.
+- **The push alert (macOS).** `make runs-alert-install` loads a `launchd`
+  job that checks the open runs every 3 minutes (`run_alert_interval_seconds`)
+  and posts a notification when a run becomes `waiting`, `finished`,
+  `stopped` or a `MISMATCH`, or passes the age limit. No Claude call. The
+  first check notifies nothing. `make runs-alert-remove` unloads it and
+  deletes only this workspace's plist; both are idempotent. Install it only
+  when the owner asks: it changes the owner's machine (guide §3).
 - **The leader merges and pushes only when the owner asks.** For a finished
   branch-mode run, `make run-merge RUN=<id>` fast-forwards the main checkout
   to the run's branch. It refuses anything that is not a fast-forward, and
@@ -74,6 +81,7 @@ make run-reply RUN=<id> FILE=<path>|-   the next turn of a waiting run, in the b
 make run-merge RUN=<id>                owner asked: fast-forward main to a finished branch run
 make run-end | run-stop RUN=<id>       end a run, or clear a stuck one
 make runs-clean [ARGS="--days N --yes"]   delete old ended run folders (lists only without --yes)
+make runs-alert-install | runs-alert-remove | runs-alert   the macOS push alert: load, unload, or one check
 make routine-registered ARGS="…" | routine-check   phase two of registration
 make inject-kernel | kernel-check      the child commit kernel
 make kernel-opt-out|kernel-opt-in ARGS="<name>"   skip the kernel, or stop skipping

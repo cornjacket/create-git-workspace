@@ -95,6 +95,9 @@ real interface and read better for anything with arguments.
 | `make run-end` | `run-end.py` | end a run and mark it ended; the run folder stays. A branch-mode run's worktree is removed (branch kept); an on-main run removes nothing (§3). `RUN=<id>` |
 | `make run-stop` | `run-stop.py` | clear a stuck `MISMATCH` run to `stopped`, only when no process of the run is alive. Never kills anything. `RUN=<id>` |
 | `make runs-clean` | `runs-clean.py` | list ended run folders past the retention period; `ARGS="--yes"` deletes them. `ARGS="--days N"` overrides the period |
+| `make runs-alert` | `runs-alert.py check` | check the open runs once and post a macOS notification for each change since the last check (§3). What the push alert's `launchd` job runs |
+| `make runs-alert-install` | `runs-alert.py install` | write and load this workspace's push-alert `launchd` job (macOS, §3). Idempotent; re-run after an interval change |
+| `make runs-alert-remove` | `runs-alert.py remove` | unload the push-alert job and delete its plist. Only this workspace's |
 | — | `sync.py` | report which repos are readable. Read-only; it never clones |
 | — | `daily.sh` | the scheduled REMOTE routine's entry point (§4) |
 | — | `lib.sh`, `_status_lib.py`, `_repos_edit.py`, `_runs_lib.py`, `_runs_reader.py`, `_runs_tokens.py`, `_instructions_lib.py` | shared helpers, not run directly |
@@ -269,6 +272,34 @@ so its comments and ordering survive.
     `starting` instead: the turn script has not recorded the PID yet.
   - With no `claude` on `PATH`, the verbs still read the records. They say
     the live view is unavailable, and check the recorded PID instead.
+- **The push alert** (`runs-alert.py`, macOS). A `launchd` job checks the
+  open runs every 3 minutes and posts a desktop notification when one needs
+  you. It uses the reader behind `make runs`, without `claude agents`. It
+  makes no Claude call and spends no tokens.
+  - **It notifies when:** a run becomes `waiting`, `finished` or `stopped`
+    (a second `waiting` after a reply notifies again); a run becomes a
+    `MISMATCH`; a `running` or `waiting` run passes `run_age_limit_minutes`
+    (once per crossing). Each notification names the workspace, the repo,
+    the task title and the new state. Ending a run notifies nothing.
+  - **It remembers** what it saw in `.workspace/runs/.alert-seen.json`
+    (machine-local). The first check, and the check at install, record the
+    open runs and notify nothing, so an install does not replay old results.
+    With no open run, a check posts nothing.
+  - **Install:** `make runs-alert-install`. It writes
+    `~/Library/LaunchAgents/com.git-workspace.<name>.runs-alert.plist` and
+    loads it with `launchctl bootstrap gui/<uid>`. The plist names the
+    Python that ran the install, by absolute path: re-run the install after
+    you move the workspace or remove that Python. A second install with
+    nothing changed does nothing.
+  - **Remove:** `make runs-alert-remove`. It runs `launchctl bootout` and
+    deletes this workspace's plist only.
+  - **Interval:** `run_alert_interval_seconds` in `.workspace/config.yml`
+    (default 180, at least 10). Re-run the install after a change. `launchd`
+    does not run the job while the machine sleeps; it runs once on wake.
+  - **Log:** every notification and every error goes to
+    `.workspace/runs/.alert.log`, so a missed banner is not lost. macOS
+    shows the banner as from Script Editor, and a click on it does nothing.
+  - `make runs-alert` runs one check by hand.
 - **End of a run** (`run-merge.py`, `run-end.py`, `run-stop.py`,
   `runs-clean.py`). A branch-mode child commits on its own branch; an
   on-main child commits on the default branch. Nothing here pushes: a push

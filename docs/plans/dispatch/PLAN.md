@@ -54,24 +54,26 @@ fast-forward only (decision 25; `013`).
 _Rewritten wholesale by `/wrap` at the end of each session — state, not a log.
 Never append a new dated entry; overwrite._
 
-- **current task** — `013`, the clean turn environment, built 2026-11-30
-  (suite `8z2`); not closed. `spawn_turn` starts each turn without
-  `MAKEFLAGS`, `MAKELEVEL`, `MFLAGS`, `MAKEOVERRIDES`, `ARGS`, `RUN` and
-  `FILE` (decision 30; answers open question 13). The suite unsets the
-  same seven at its start. `start-work` now names `make run-end RUN=<id>`
-  as the closing step. Decisions 28 (the watch view's verb, defaults and
-  token method) and 29 (the four push-alert choices) are recorded.
-- **earlier** — `011` part 1, the watch view, built 2026-11-30 (suite
-  `8z`), not closed. `013` built 2026-11-30 (suite `8y`), not closed;
-  decisions 25-27. `005` (`8x`) and `004` (`8w`) built 2026-11-30. `003`
+- **current task** — `011` part 2, the push alert, built 2026-11-30 on
+  branch `work/011-alert` (suite `8z3`); not merged, not closed, not
+  installed on any machine. `runs-alert.py` checks the open runs through
+  `read_runs(live=False)`, keeps `.workspace/runs/.alert-seen.json`, and
+  notifies with `osascript`. `make runs-alert-install` / `-remove` write
+  and load one `launchd` plist per workspace with `launchctl bootstrap` /
+  `bootout`. New config key `run_alert_interval_seconds` (180).
+- **earlier** — `013`'s clean turn environment (decision 30, suite
+  `8z2`). `011` part 1, the watch view (`8z`; decision 28). `013` (`8y`;
+  decisions 25-27). `005` (`8x`) and `004` (`8w`), all 2026-11-30. `003`
   rebuilt 2026-11-29 under decision 22 (`8v`). `002` steps 1-5
   (`8s`-`8u`), decision 20's machine-local worktree list, and `001`
   (`8r`), all 2026-11-28.
-- **next concrete step** — build the push alert under decision 29. The
-  workspace leader's rules must drop `--branch`: it is now refused (the
-  leader's change, not this repo's; `013` done-when 8). `011` gap 5 (the
-  leader's status file) is still open. `25` phase 1 has no measure yet.
-  Reading `keep` from `config.yml` waits on `dogfood` `32` open question 3.
+- **next concrete step** — the leader reviews and merges the branch, then
+  asks the owner whether to run `make runs-alert-install` on this
+  machine. The workspace leader's rules must drop `--branch`: it is now
+  refused (the leader's change, not this repo's; `013` done-when 8).
+  `011` gap 5 (the leader's status file) is still open. `25` phase 1 has
+  no measure yet. Reading `keep` from `config.yml` waits on `dogfood` `32`
+  open question 3.
 - **files mid-edit** — none.
 - **uncommitted / unpushed** — none uncommitted; not pushed.
 - **open questions** — see **Open questions**; 13 is answered (decision 30).
@@ -153,8 +155,8 @@ In build order.
 
 `009` is done (decision 14), and `001`-`004` were revised to match it on
 2026-11-28. `001` is done (2026-11-28). `002`, `003`, `004` and `005` are
-built; `011`'s watch view is built (decisions 21, 28), its push alert is
-decided (decision 29), not built. The three pulled-in
+built; `011`'s watch view (decisions 21, 28) and push alert (decision 29)
+are built, not closed. The three pulled-in
 tasks gate `002` (`12`, `32`) and `005` (`12`, `25`). Their
 canonical status lives in their own files, not here.
 
@@ -169,7 +171,7 @@ canonical status lives in their own files, not here.
 | 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — steps 1-5 built 2026-11-28 (suite `8s`-`8u`, live section `11`); worktrees moved to the machine-local list the same day (decision 20); done-when 7's resume half passed 2026-11-30 through `004`'s reply verb | built, not closed |
 | 003 | the end-of-turn state, set by the turn script — decision 22 dropped the `Stop` hook built 2026-11-28; rebuilt in `run-turn.py` 2026-11-29 (suite `8v`, live section `11`); implements decision 17 | built, not closed |
 | 004 | status, questions, and replies: `status.json` as the record, `claude agents` as the live view — built 2026-11-30 (suite `8w`, live section `11`); settles open question 12 (decision 23) | built, not closed |
-| 011 | need: a periodic, read-only status dashboard for the leader and its children — on `004`'s reader (decision 21): a watch view and a push alert. Watch view built 2026-11-30 (suite `8z`): `make runs ARGS=--watch`, age flags, token counts (decision 28); push alert decided (decision 29), not built | watch view built, not closed |
+| 011 | need: a periodic, read-only status dashboard for the leader and its children — on `004`'s reader (decision 21): a watch view and a push alert. Watch view built 2026-11-30 (suite `8z`): `make runs ARGS=--watch`, age flags, token counts (decision 28). Push alert built 2026-11-30 (suite `8z3`): `runs-alert.py`, `make runs-alert-install` / `-remove`, `launchd` + `osascript` (decision 29); not installed on any machine | built, not closed |
 | 005 | end of run: branch for review, worktree removal after merge — built 2026-11-30 under decision 24 (suite `8x`, live section `11`): `make run-end`, `make run-stop`, `make runs-clean`, ended runs hidden from `make runs`; `25`'s divergence measure left as a note. Merging moved to `013` (decision 25) | built, not closed |
 | 013 | on-main mode, and the merge on request — built 2026-11-30 under decisions 25 and 26 (suite `8y`, live section `11`); default swapped the same day under decision 27: branch mode by default, `start-work --main` opts in to on-main; `make run-merge`, fast-forward only; schema 4. `--branch` alias removed and merge-6 confirmed 2026-11-30. A turn starts without the leader's `make` variables (decision 30, suite `8z2`), and `start-work` names `make run-end` as the closing step, 2026-11-30 | built, not closed |
 | 006 | the leader skill gains work start | todo |
@@ -583,9 +585,9 @@ token method as decision 28 (2026-11-30).
 | Ctrl-C | pass: SIGINT to the process group after two or more frames gives exit 0, `watch stopped`, no traceback |
 | no `status.json` rewritten, wrapper clean | pass |
 
-**Push alert: proposals, accepted as decision 29, not built.** The owner
-accepted all four on 2026-11-30 (dashboard-16). Building the alert is the
-next step; it is not built.
+**Push alert: proposals, accepted as decision 29.** The owner
+accepted all four on 2026-11-30 (dashboard-16). *Built the same day:
+part 2 below.*
 
 1. **Install and remove — proposal:** two `make` verbs,
    `make runs-alert-install` and `make runs-alert-remove`.
@@ -630,10 +632,91 @@ next step; it is not built.
      records, and the reader's PID check still finds a mismatch. That
      keeps `claude agents` off a 3-minute timer.
 
+**Built 2026-11-30, part 2: the push alert** (suite section `8z3`).
+Built under the owner's brief, as decision 29 settles it. Not installed on
+any machine: the leader asks the owner first.
+
+- **The check:** `runs-alert.py check` (`make runs-alert`). It calls
+  `_runs_reader.read_runs(live=False)`, the reader behind `make runs`, and
+  compares the open runs with `.workspace/runs/.alert-seen.json`. One
+  notification per change, through `osascript`. No Claude call.
+- **The "last seen" entry,** per open run: `state`, `turn`, `mismatch`,
+  `over` (past the age limit). Written atomically (`_runs_lib.write_atomic`).
+- **When it notifies:**
+
+  | Change | Notification title |
+  |---|---|
+  | (`state`, `turn`) changes, or a new run appears, and the state is `waiting`, `finished` or `stopped` | `<workspace>: <repo> <state>` |
+  | `mismatch` turns true for this state and turn | `<workspace>: <repo> MISMATCH` |
+  | `over` turns true for this state and turn: `running` or `waiting`, older than `run_age_limit_minutes` | `<workspace>: <repo> <state>, over <N>m` |
+
+  The message is `<task title> (task <task>, turn <n>)`. "Over" is
+  computed on each check, so a run that drops under the limit and crosses
+  it again notifies again: once per crossing. A `MISMATCH` run gets the
+  MISMATCH notification only, not an age one too. A `starting` run is
+  never over.
+- **First check, no runs, errors:**
+  - With no "last seen" file (or an unreadable one), the check records the
+    open runs and notifies nothing.
+  - With no open run, it posts nothing and reads nothing else. It writes an
+    empty "last seen" file only when the file is missing or still lists
+    runs. Without that, a missing file would make the first new run's check
+    a silent first check, and its `waiting` would be lost.
+  - An ended run drops out of the file and notifies nothing.
+  - Every notification goes to `.workspace/runs/.alert.log`, marked
+    `[not shown: …]` if `osascript` failed. An error (a bad config value,
+    an unreadable runs folder) is logged with the last lines of the
+    traceback; the check prints one line and exits 1. The plist has no
+    `KeepAlive`, so `launchd` runs it again at the next interval, not in a
+    loop. The log keeps its newer half past 512 KB.
+  - Two checks at once: the second finds `.alert.lock` held and exits 0.
+- **Install:** `runs-alert.py install` (`make runs-alert-install`).
+  - Label `com.git-workspace.<name>.runs-alert`, `<name>` from
+    `config.yml` (refused if it holds a character outside
+    `[A-Za-z0-9._-]`). The plist goes to
+    `~/Library/LaunchAgents/<label>.plist`.
+  - The plist: `ProgramArguments` = the absolute path of the Python that
+    ran the install, the absolute script path, `check`;
+    `WorkingDirectory` = the workspace; `StartInterval` =
+    `run_alert_interval_seconds`; `RunAtLoad` true; stdout and stderr to
+    `.alert.log`; `PATH` = that Python's folder plus the system folders.
+    The Python is pinned because the job needs PyYAML for `config.yml`, and
+    `launchd`'s own `PATH` finds only the system `python3`.
+  - Same plist and the job loaded: prints "already installed, unchanged"
+    and exits 0. A changed plist (a new interval, a moved workspace or
+    Python): `bootout`, rewrite, `bootstrap`, "updated".
+  - A fresh load first runs a record-only check, so the job's first run
+    does not replay what happened while no job was loaded.
+- **Remove:** `runs-alert.py remove` (`make runs-alert-remove`).
+  `launchctl bootout gui/<uid>/<label>` if loaded, then deletes this
+  label's plist only. Neither present: "nothing to remove", exit 0. It
+  keeps the "last seen" file and the log.
+- **`bootstrap` / `bootout`, not `load` / `unload`.** Checked on macOS
+  26.0.1 (2026-11-30): `launchctl help` lists both, and marks `load` and
+  `unload` as legacy ("Recommended alternatives: bootstrap | enable").
+  Whether the job is loaded is read with `launchctl print
+  gui/<uid>/<label>`. Not checked live: the brief keeps the real
+  `launchd` out of this build.
+- **Config:** `run_alert_interval_seconds`, default 180, minimum 10, in
+  `_runs_lib.ALERT_CONFIG`; the template's `config.yml` carries it as a
+  comment. `watch_settings` now takes the table as an argument.
+
+| Brief item | Result |
+|---|---|
+| first check silent; each state change once; a second `waiting` after a reply alerts | pass (`8z3`, `osascript` stub on `PATH`) |
+| age limit crossed: one alert over two checks, again after a second crossing | pass |
+| MISMATCH: one alert, no age alert with it; a run first seen `finished` alerts | pass |
+| ended runs notify nothing and leave the file; no open run: exit 0, nothing posted, file not rewritten | pass |
+| atomic write (no `.tmp` left), no `status.json` rewritten, wrapper clean | pass |
+| `osascript` failure logged, exit 0; bad config logged, exit 1, no traceback on the terminal | pass |
+| plist in a temp `HOME`: label, interval 180, `RunAtLoad`, absolute Python, script and workspace paths | pass (`launchctl` stub on `PATH`) |
+| install twice: one plist, one `bootstrap`; an interval change reloads with the new interval; under 10 s refused | pass |
+| remove deletes only its own plist, after `bootout`; a second remove does nothing | pass |
+| a real `launchd` job or a real notification | not run, by the brief. No live check added |
+
 **Done when, as of 2026-11-30.** The watch view is built, and its
-choices are decision 28. The push alert's four choices are decision 29;
-the alert is not built. Still open: building the alert, and the leader's
-status file (gap 5).
+choices are decision 28. The push alert is built under decision 29, not
+installed on any machine. Still open: the leader's status file (gap 5).
 
 _`001`-`004` were revised on 2026-11-28 to match decision 14 and the `009`
 results. They replace the interim leader procedure
@@ -1738,7 +1821,8 @@ Settled by the user on 2026-10-22 unless marked. One line each.
       `usage` in `--output-format json`.
 29. **The push alert: four proposals of `011` accepted** (owner,
     2026-11-30; dashboard-16). Answers the rest of `011`'s done-when for the
-    push alert. Recorded only; not built.
+    push alert. *Built 2026-11-30 (`011` part 2, suite `8z3`); not
+    installed on any machine.*
     - **Install and remove:** `make runs-alert-install` and
       `make runs-alert-remove`, with one `launchd` plist per workspace
       (label `com.git-workspace.<name>.runs-alert`). A second install or

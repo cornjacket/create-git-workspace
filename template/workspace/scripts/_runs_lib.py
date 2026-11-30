@@ -426,13 +426,23 @@ WATCH_CONFIG = (
 )
 
 
-def watch_settings(cfg):
-    """{key: value} for WATCH_CONFIG, from a parsed `config.yml` dict.
+# The push alert (`011`, decision 29; `make runs-alert-install`). Same shape as
+# WATCH_CONFIG. The alert also reads `run_age_limit_minutes` from WATCH_CONFIG.
+#   run_alert_interval_seconds  the launchd job's StartInterval; install reads
+#                               it, so a change needs a reinstall
+ALERT_CONFIG = (
+    ("run_alert_interval_seconds", 180, 10),
+)
+
+
+def watch_settings(cfg, table=WATCH_CONFIG):
+    """{key: value} for WATCH_CONFIG (or another such `table`), from a parsed
+    `config.yml` dict.
 
     A missing key takes its default. Raises RunStatusError for a value that is
     not a whole number at or above its minimum."""
     out = {}
-    for key, default, least in WATCH_CONFIG:
+    for key, default, least in table:
         v = cfg.get(key, default) if isinstance(cfg, dict) else default
         if isinstance(v, bool) or not isinstance(v, int) or v < least:
             raise RunStatusError(f"{key} in config.yml must be a whole number, "
