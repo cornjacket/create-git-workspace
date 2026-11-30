@@ -338,6 +338,11 @@ test_claude_md() {
     '\*\*Reply format\.\*\*' "$d/CLAUDE.md"
   assert_grep "...with the topic-label form" \
     'dispatch-1' "$d/CLAUDE.md"
+  # With several repos in flight, each topic heading names its repo (dogfood 36.3).
+  assert_grep "...with the repo in each topic heading" \
+    '## \[<repo>\] \[<topic>\]' "$d/CLAUDE.md"
+  assert_grep "...and the repo after each attention item's label" \
+    '\*\*push-21 \(ws-claude-create\):\*\*' "$d/CLAUDE.md"
   # The cross-repo rationale moved to the guide; the kernel points at it.
   assert_grep "guide explains cross-repo tagging" \
     '^## 9\. Working across repos$' "$d/.workspace/status-guide.md"

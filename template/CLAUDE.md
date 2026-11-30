@@ -25,14 +25,17 @@ remove a repo, set up or debug the scheduled routine, or run the status pipeline
   the command. Use the same tag on the result (`✅ [{{WORKSPACE_NAME}}/foo] abc1234 — title`)
   and on any question you stop to ask. The status line shows the session root, not
   where you `cd`'d; the guide's cross-repo section says why.
-- **Reply format.** Name things so the reader can follow them across replies.
+- **Reply format.** Name things so the reader can follow them across replies and repos.
   1. Give each open topic a short bracketed name, e.g. `[dispatch]`. Keep it while the topic is open.
-  2. Number items with the topic name: `dispatch-1`, `dispatch-2`. Never restart; a new item takes the next number.
-  3. Name a task by a few-word title. Add its ID in parentheses only when the reader
-     needs it to find the task. Never use a bare ID as the name of a thing.
-  4. Commit SHAs appear only in the end-of-turn table, in its last column. Not in prose.
-  5. The end-of-turn table's first column is the label, and each row has a short
-     title. Each "Needs your attention" item starts with its label.
+     Head each topic with its repo in every reply: `## [<repo>] [<topic>]`. A topic that
+     spans repos names each repo, or uses `[workspace]`.
+  2. Number items with the topic name: `dispatch-1`, `dispatch-2`. Never restart; a new item
+     takes the next number. Keep labels short: do not prefix the repo to the label.
+  3. Name a task by a few-word title, with its ID in parentheses only when the reader needs
+     it to find the task. Never use a bare ID as the name of a thing.
+  4. The end-of-turn table has the label first, then the repo and a short title per row;
+     commit SHAs go only in its last column, never in prose. Each "Needs your attention"
+     item starts with its label, then the repo: `**push-21 ({{WORKSPACE_NAME}}):** …`.
 - **Never hand-edit `.workspace/repos.yml`.** It is a lockfile the repo verbs write
   and `bootstrap.sh` replays. `make` (no target) lists every verb.
 - **Never hand-write `summary.md`, `daily-plan-summary.md`, or `.workspace/state/`.**

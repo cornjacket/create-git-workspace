@@ -2,7 +2,8 @@
 
 Status: **filed 2026-11-28**. **36.1 done 2026-11-28**: the rule is in the
 managed block. **36.2 (roll-out) is open** and needs the owner's approval. The
-rule below is the owner's (decided 2026-11-28).
+rule below is the owner's (decided 2026-11-28). **36.3 done 2026-11-30**: topic
+headings name the repo (decision 3).
 
 ## The defect
 
@@ -81,6 +82,16 @@ None open. Both moved to **Decisions**.
    block in **Review of the managed block**, with this task's rule (44 lines).
    The 60-line cap stays. The "Name the repo" rationale moves to a new guide
    section, "Working across repos". The block keeps the rule and the tag format.
+3. **Each topic heading names the repo** (owner, 2026-11-30, labels-5 and
+   labels-6). In every reply, a topic heading is `## [<repo>] [<topic>]`. A
+   topic that spans repos names each repo, or uses `[workspace]`. Labels stay
+   short (`dispatch-59`), with no repo prefix. Each "Needs your attention" item
+   gives the repo after the label: `**push-21 (dev-workspace):** …`. The
+   end-of-turn table keeps a Repo column.
+   Reason: a topic label names a topic, not a repo. When the leader works on
+   several repos at once, the reader loses track of which repo a topic is about.
+   The heading carries the repo once per reply, so labels stay short to type
+   back.
 
 ## Subtasks
 
@@ -97,6 +108,15 @@ Fix (2026-11-28): the "Name the repo" example tag hardcoded `dev-workspace`; it 
   assertions: the block carries the rule's heading and the `dispatch-1` label
   form.
 - The full suite passes, kernel-size check included.
+
+### 36.3 — name the repo in topic headings (done 2026-11-30)
+
+Done: the "Reply format" rule carries decision 3. Items 4 and 5 merged into one
+item about the end-of-turn table, so the rule grew by 3 lines. The managed block
+went from 44 to 47 lines (cap 60). The "Needs your attention" example uses
+`{{WORKSPACE_NAME}}` for the repo, so each workspace's block names a repo it
+has, as the 36.1 fix did for the "Name the repo" tag. Section 6 of
+`tests/run-tests.sh` checks the heading form and the attention-item form.
 
 ### 36.2 — roll out (open; a later step, with the owner's approval)
 
