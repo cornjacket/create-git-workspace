@@ -1370,6 +1370,31 @@ Settled by the user on 2026-10-22 unless marked. One line each.
       `running` with no live process (`004`'s mismatch) can be cleared to
       `stopped` (decision 16). The verb checks that no process of the run is
       alive, and it never kills one.
+25. **The leader merges a run's branch only when the owner asks, and only as
+    a fast-forward** (owner, 2026-11-30; merge-5). Amends decision 3.
+    - **What decision 3 meant:** an unattended agent never lands work in
+      `main` on its own. The leader already pushes only when the owner asks.
+      A merge follows the same rule.
+    - **The gate:** the owner's request, as for a push. Without it, the
+      leader does not merge.
+    - **Fast-forward only.** A merge that is not a fast-forward, or that has
+      conflicts, stops and goes back to the owner. The leader never rebases,
+      never resolves a conflict, and never pushes as part of a merge.
+    - **The rest of decision 3 stands:** the child commits on its own
+      branch; the leader does not commit in a child repo.
+26. **Work start runs on the repo's main checkout by default; a branch and
+    worktree are opt-in** (owner, 2026-11-30; workflow-5). The leader asks
+    for a branch for parallel work in one repo, for long or risky work, or
+    for work the owner wants to review as a whole.
+    - **Why:** most work is small and sequential, one child per repo, and
+      the push is the owner's gate. A branch per step adds a merge and buys
+      nothing.
+    - **What branches are for:** two problems. Parallel work in one repo,
+      and a review point for long unattended work.
+    - **Effect:** an on-main run uses no worktree and no local-list entry.
+      At most one on-main run per repo is open at a time. Decisions 18-20
+      (the short-lived worktree, its naming, its local list) now apply to
+      branch-mode runs only.
 
 ## Open questions
 
