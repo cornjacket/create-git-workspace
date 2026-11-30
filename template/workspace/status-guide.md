@@ -88,7 +88,7 @@ real interface and read better for anything with arguments.
 | `make kernel-check` | `inject-kernel.py --check` | report stale/missing kernels without writing. Repos with `inject_kernel: false` are not reported |
 | `make kernel-opt-out` | `inject-kernel.py --opt-out` | record `inject_kernel: false`, so the kernel is never injected into the repo (§7.1). `ARGS="<name>…"` |
 | `make kernel-opt-in` | `inject-kernel.py --opt-in` | clear the opt-out, then inject (§7.1). `ARGS="<name>…"` |
-| `make runs` | `runs.py list` | one line per open work-start run: run ID, repo, task, title, state, turn, age, live PID (§3). `ARGS="--all"` adds ended runs; `ARGS="--json"` for scripts. Read-only |
+| `make runs` | `runs.py list` | one line per open work-start run: run ID, repo, task, title, state, turn, age, live PID (§3). `ARGS="--all"` adds ended runs; `ARGS="--json"` for scripts; `ARGS="--watch"` redraws a dashboard every N seconds until Ctrl-C. Read-only |
 | `make run-status` | `runs.py show` | one run's whole record, its question or result, and its turn files. `RUN=<id>`; `ARGS="--json"`. Read-only |
 | `make run-reply` | `run-reply.py` | send a reply as the run's next turn, in the background. `RUN=<id> FILE=<path>`, or `FILE=-` for stdin |
 | `make run-merge` | `run-merge.py` | **only when you ask:** fast-forward the main checkout to a finished branch-mode run's branch. Refuses anything that is not a fast-forward. Never pushes; does not end the run (§3). `RUN=<id>` |
@@ -97,7 +97,7 @@ real interface and read better for anything with arguments.
 | `make runs-clean` | `runs-clean.py` | list ended run folders past the retention period; `ARGS="--yes"` deletes them. `ARGS="--days N"` overrides the period |
 | — | `sync.py` | report which repos are readable. Read-only; it never clones |
 | — | `daily.sh` | the scheduled REMOTE routine's entry point (§4) |
-| — | `lib.sh`, `_status_lib.py`, `_repos_edit.py`, `_runs_lib.py`, `_runs_reader.py`, `_instructions_lib.py` | shared helpers, not run directly |
+| — | `lib.sh`, `_status_lib.py`, `_repos_edit.py`, `_runs_lib.py`, `_runs_reader.py`, `_runs_tokens.py`, `_instructions_lib.py` | shared helpers, not run directly |
 
 **The pre-commit hook is per-clone.** Git does not track `.git/hooks/`, so a
 workspace cloned onto a second machine arrives without it — run `make hook`
@@ -169,8 +169,8 @@ so its comments and ordering survive.
   | **branch** (the default) | a new `work/<task>` branch in its own worktree. The main checkout stays on `main` | most work. `main` only receives reviewed work, merged when you are ready; an unwanted run costs a deleted branch, not a revert |
   | **on-main** (`--main`) | the repo's main checkout, on its default branch (the `repos.yml` entry's `branch`, default `main`). No worktree, no local-list entry | tiny edits. The push is your gate |
 
-  `--branch` is accepted and does nothing: it names the default. `--main`
-  with `--branch` is refused.
+  Branch mode needs no flag. There is no `--branch` flag: it is refused as
+  an unknown argument.
 
   An on-main start **refuses**, before it makes anything:
   - a second on-main run of the same repo while one is open (not ended). At
@@ -228,6 +228,25 @@ so its comments and ordering survive.
     `ARGS="--all"` shows them, with the state `<state>/ended`.
     `ARGS="--json"` prints the same data for a script; `--no-live` skips
     `claude agents`.
+  - `make runs ARGS=--watch` is the **watch view**: the same reader, redrawn
+    every N seconds until Ctrl-C. It makes no Claude call. One line per open
+    run: repo, task, title, state, mode (`main` or `branch`), turn, age,
+    tokens, and a flag.
+    - **FLAG:** `over <N>m` for a `running` or `waiting` run older than the
+      age limit (a hung child, or a question nobody answered); `MISMATCH`
+      as in `make runs`; `new` for a `finished` run younger than the recent
+      window. An older `finished` run is dimmed. The AGE column carries the
+      same information, so color is an aid only. `NO_COLOR`, or output that
+      is not a terminal, gives plain text.
+    - **TOKENS:** `in/out` for a `waiting`, `finished` or `stopped` run,
+      summed by a script from the run's session transcript under
+      `~/.claude/projects/` (`$CLAUDE_CONFIG_DIR` if set), subagents
+      included. `in` counts cache reads, so a long session shows millions.
+      `-` when no transcript is found.
+    - **Settings,** each in `.workspace/config.yml`, with its default:
+      `run_watch_interval_seconds` (10), `run_age_limit_minutes` (60),
+      `run_recent_minutes` (120). `ARGS="--watch --interval N"` overrides the
+      interval for one call; `--count N` stops after N redraws.
   - `make run-status RUN=<id>` prints the whole record, the live PID, and the
     paths of every turn file. For a `waiting` run it prints the last turn's
     `result` text: the child's question. For a `finished` run it prints the

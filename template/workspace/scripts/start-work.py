@@ -16,8 +16,8 @@ opts in to on-main mode, for tiny edits.
             parent at `<repo>-work-<task>`, and an entry in the machine-local
             list `.workspace/runs/worktrees.json` (decisions 18, 20). `--base`
             picks the commit the branch starts from. The main checkout stays
-            on `main`. `--branch` is accepted and does nothing: it names the
-            default.
+            on `main`. There is no `--branch` flag: the default needs none,
+            and `--branch` is an unknown flag (`013`, the owner's follow-up).
   --main    The child runs in the repo's MAIN CHECKOUT, on its default branch
             (the entry's registered `branch`, default `main`). No worktree, no
             local-list entry. Refused, before anything is made, if:
@@ -172,8 +172,6 @@ def main(argv=None):
                     help="run in the repo's main checkout, on its default branch, "
                          "for tiny edits (default: a new work/<task> branch in its "
                          "own worktree)")
-    ap.add_argument("--branch", action="store_true",
-                    help="accepted and ignored: branch mode is the default (decision 27)")
     ap.add_argument("--base", metavar="REF", help="the commit the branch starts from "
                                                   "(default: the parent's branch); "
                                                   "not with --main")
@@ -187,9 +185,6 @@ def main(argv=None):
         rdir = R.run_dir(rid)
     except R.RunStatusError as e:
         sys.exit(f"start-work: {e}")
-    if a.main and a.branch:
-        sys.exit("start-work: --main and --branch are two modes; pick one. "
-                 "Nothing was made.")
     if a.base and a.main:
         sys.exit("start-work: --base cannot go with --main. An on-main run works "
                  "on the default branch as it is. Nothing was made.")

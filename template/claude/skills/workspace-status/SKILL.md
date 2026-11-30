@@ -37,7 +37,7 @@ exactly one copy to keep correct.
   receives reviewed work and the main checkout stays on `main`. Add `--main`
   for a tiny edit: the child runs in the repo's main checkout, no worktree,
   at most one open on-main run per repo, and only from a clean main checkout
-  on its default branch. `--branch` is accepted and does nothing.
+  on its default branch. There is no `--branch` flag.
 - **Work-start worktrees are machine-local.** `add-worktree` / `remove-worktree`
   and `make start-work` (branch mode) list them in `.workspace/runs/worktrees.json`, not in
   `repos.yml`, and change no tracked wrapper file: there is nothing to commit.
@@ -46,7 +46,9 @@ exactly one copy to keep correct.
   `finished` only when the child's report block says `Status: done`;
   anything else after a clean turn is `waiting`, and a crash or a bad result
   is `stopped`. `make runs` and `make run-status RUN=<id>` read those
-  records and never write them. `make run-reply RUN=<id> FILE=<path>` sends
+  records and never write them. `make runs ARGS=--watch` redraws the open
+  runs every N seconds with mode, age flags and token counts, until Ctrl-C;
+  it makes no Claude call (guide §3). `make run-reply RUN=<id> FILE=<path>` sends
   the next turn and refuses a run that is still `running`.
 - **The leader merges and pushes only when the owner asks.** For a finished
   branch-mode run, `make run-merge RUN=<id>` fast-forwards the main checkout
@@ -67,7 +69,7 @@ make pull                              fast-forward onto the routine's output
 make add-repo|delete-repo|mute-repo ARGS="…"   membership
 make add-worktree|remove-worktree ARGS="…"   a short-lived worktree, one branch per run
 make start-work ARGS="<repo> <task> --title T --prompt-file F [--main]"   a background child, in its own worktree (or on main)
-make runs [ARGS="--all --json"] | run-status RUN=<id>   the open runs, or one run and its question
+make runs [ARGS="--all --json" | ARGS=--watch] | run-status RUN=<id>   the open runs (or a live dashboard), or one run and its question
 make run-reply RUN=<id> FILE=<path>|-   the next turn of a waiting run, in the background
 make run-merge RUN=<id>                owner asked: fast-forward main to a finished branch run
 make run-end | run-stop RUN=<id>       end a run, or clear a stuck one

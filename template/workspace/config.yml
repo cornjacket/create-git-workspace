@@ -19,6 +19,12 @@
 #   run_retention_days OPTIONAL. Days an ENDED work-start run's folder is kept
 #                     before `make runs-clean ARGS=--yes` may delete it
 #                     (dispatch decision 24). Default 30. 0 = every ended run.
+#   run_watch_interval_seconds OPTIONAL. Seconds between two redraws of
+#                     `make runs ARGS=--watch` (dispatch 011). Default 10.
+#   run_age_limit_minutes OPTIONAL. The watch view flags a `running` or
+#                     `waiting` run older than this. Default 60.
+#   run_recent_minutes OPTIONAL. The watch view marks a `finished` run younger
+#                     than this as `new`, and dims an older one. Default 120.
 
 name: {{WORKSPACE_NAME}}
 git_author:
@@ -26,3 +32,6 @@ git_author:
 generator_version: {{GENERATOR_VERSION}}
 # routine_url: https://claude.ai/code/routines/trig_...
 # run_retention_days: 30
+# run_watch_interval_seconds: 10
+# run_age_limit_minutes: 60
+# run_recent_minutes: 120

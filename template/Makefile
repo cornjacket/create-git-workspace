@@ -93,7 +93,7 @@ start-work: ## start a background child on a task, in its own worktree (or --mai
 # Run status and replies (dispatch 004). Read-only except run-reply. The reply
 # text is a FILE (or FILE=- for stdin), never a make variable: multi-line text
 # with quotes or `$` does not survive make and the shell intact.
-runs: ## list the open work-start runs: state, turn, age, live PID   ARGS="[--all] [--json] [--no-live]"
+runs: ## list the open work-start runs: state, turn, age, live PID; --watch redraws until Ctrl-C   ARGS="[--all] [--json] [--watch] [--no-live]"
 	@python3 $(SCRIPTS)/runs.py list $(ARGS)
 
 run-status: ## show one run: its record, its question or result, its turn files   RUN=<id> [ARGS="--json"]

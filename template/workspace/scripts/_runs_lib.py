@@ -97,13 +97,13 @@ _UPGRADABLE = (1, 3)
 RUNNING, WAITING, FINISHED, STOPPED = "running", "waiting", "finished", "stopped"
 STATES = (RUNNING, WAITING, FINISHED, STOPPED)
 
-# Where a run works (decision 26).
-#   main    the repo's main checkout. No worktree, no local-list entry. The
-#           default. `worktree` holds the main checkout's path, and `branch`
-#           the default branch it was on at launch.
+# Where a run works (decisions 26, 27).
+#   main    the repo's main checkout. No worktree, no local-list entry.
+#           Opt-in with `start-work --main`, for tiny edits. `worktree` holds
+#           the main checkout's path, and `branch` the default branch it was
+#           on at launch.
 #   branch  its own `work/<task>` branch in a short-lived worktree (decisions
-#           18-20). Opt-in, for parallel work in one repo, long or risky
-#           work, or work the owner reviews as a whole.
+#           18-20). The default (decision 27).
 MODE_MAIN, MODE_BRANCH = "main", "branch"
 MODES = (MODE_MAIN, MODE_BRANCH)
 
@@ -409,6 +409,36 @@ def open_main_runs(repo, runs_dir=None):
 # default when it does not.
 RETENTION_DAYS_DEFAULT = 30
 RETENTION_CONFIG_KEY = "run_retention_days"
+
+# The watch view (`011`, `make runs ARGS=--watch`). Each is a whole number the
+# workspace's `config.yml` can set under its key; the default applies when it
+# does not. (config key, default, smallest allowed value):
+#   run_watch_interval_seconds  seconds between two redraws
+#   run_age_limit_minutes       a `running` or `waiting` run older than this
+#                               is flagged (`011` gap 2; it replaces a
+#                               `stale` state)
+#   run_recent_minutes          a `finished` run younger than this stands
+#                               out; an older one is dimmed
+WATCH_CONFIG = (
+    ("run_watch_interval_seconds", 10, 1),
+    ("run_age_limit_minutes", 60, 1),
+    ("run_recent_minutes", 120, 0),
+)
+
+
+def watch_settings(cfg):
+    """{key: value} for WATCH_CONFIG, from a parsed `config.yml` dict.
+
+    A missing key takes its default. Raises RunStatusError for a value that is
+    not a whole number at or above its minimum."""
+    out = {}
+    for key, default, least in WATCH_CONFIG:
+        v = cfg.get(key, default) if isinstance(cfg, dict) else default
+        if isinstance(v, bool) or not isinstance(v, int) or v < least:
+            raise RunStatusError(f"{key} in config.yml must be a whole number, "
+                                 f"{least} or more; got {v!r}")
+        out[key] = v
+    return out
 
 
 def mark_ended(rdir):

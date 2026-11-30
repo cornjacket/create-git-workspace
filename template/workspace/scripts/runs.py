@@ -2,6 +2,8 @@
 """List the work-start runs, or show one run (`dispatch` 004).
 
     runs.py list [--all] [--json] [--no-live]   make runs    ARGS="--all --json"
+    runs.py list --watch [--interval N] [--count N] [--all] [--no-live]
+                                                 make runs    ARGS=--watch
     runs.py show <run-id> [--json] [--no-live]   make run-status RUN=<id>
 
 `list` prints one line per run directory under `.workspace/runs/`: run ID,
@@ -15,6 +17,9 @@ are hidden, with a count, unless `--all` is given; then their STATE reads
 `result` text when the run is `waiting` or `finished` (a waiting run's text
 holds its question), and the paths of every turn file.
 
+`list --watch` is `011`'s watch view (decision 21): it redraws one line per
+open run every N seconds until Ctrl-C. See `watch` below.
+
 `--json` prints the reader's output (`_runs_reader.to_json`) instead of a
 table. `011` reads that, not the table. `--no-live` skips `claude agents`.
 
@@ -24,12 +29,16 @@ bad run ID or a run with no directory.
 """
 import argparse
 import os
+import signal
 import sys
+import time
+from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import _runs_lib as R  # noqa: E402
 import _runs_reader as RR  # noqa: E402
+import _runs_tokens as RT  # noqa: E402
 
 TITLE_WIDTH = 40
 
@@ -150,6 +159,152 @@ def print_show(v):
         print(f"end the run{after} with: make run-end RUN={v['id']}")
 
 
+# ---------------------------------------------------------------------------
+# The watch view (`011`, decision 21)
+#
+# One reader: every frame is `read_runs()`, the call behind `make runs`, so
+# the two views cannot disagree. No Claude call and no token is spent: the
+# token count is a script summing the transcript (`_runs_tokens.py`).
+#
+# AGE FLAGS (`011` gap 2). The age column carries the information; the FLAG
+# column says it in words; color only repeats it:
+#   running / waiting, older than run_age_limit_minutes  FLAG `over <N>m`, red
+#   running, no live process (the reader's MISMATCH)     FLAG `MISMATCH`, red
+#   finished, younger than run_recent_minutes            FLAG `new`, bold
+#   finished, older                                      no flag, dimmed
+#   an ended run (`--all`)                                dimmed
+# Color is off when NO_COLOR is set (any non-empty value) or stdout is not a
+# terminal.
+# ---------------------------------------------------------------------------
+WATCH_TITLE_WIDTH = 32
+TOKEN_STATES = (R.WAITING, R.FINISHED, R.STOPPED)
+_SGR = {"red": "\033[31;1m", "bold": "\033[1m", "dim": "\033[2m"}
+_RESET = "\033[0m"
+_CLEAR = "\033[H\033[2J"
+
+
+def use_color(stream=None):
+    stream = stream or sys.stdout
+    if os.environ.get("NO_COLOR"):
+        return False
+    return hasattr(stream, "isatty") and stream.isatty()
+
+
+def age_flag(v, settings):
+    """(flag text, style or None) for one readable run's view."""
+    state = R.state_of(v["status"])
+    age = v["age_seconds"] or 0
+    if v["ended"]:
+        return "", "dim"
+    if v["mismatch"]:
+        return "MISMATCH", "red"
+    if v["starting"]:
+        return "starting", None
+    if state in (R.RUNNING, R.WAITING):
+        limit = settings["run_age_limit_minutes"]
+        if age > limit * 60:
+            return f"over {limit}m", "red"
+        return "", None
+    if state == R.FINISHED:
+        if age < settings["run_recent_minutes"] * 60:
+            return "new", "bold"
+        return "", "dim"
+    return "", None
+
+
+def watch_rows(data, settings, tokens=RT.run_tokens):
+    """[(cells, style)] for one frame: the header row, then one per run."""
+    head = ["REPO", "TASK", "TITLE", "STATE", "MODE", "TURN", "AGE", "TOKENS", "FLAG"]
+    rows = [(head, None)]
+    for v in data["runs"]:
+        if v["status"] is None:
+            rows.append(([v["id"], "-", f"(unreadable: {_clip(v['error'], 30)})",
+                          "?", "-", "-", "-", "-", "unreadable"], "red"))
+            continue
+        f = R.list_fields(v["status"])
+        tok = tokens(v["status"]) if f["state"] in TOKEN_STATES else None
+        flag, style = age_flag(v, settings)
+        rows.append(([f["repo"], f["task"], _clip(f["title"], WATCH_TITLE_WIDTH),
+                      state_cell(v, f), R.mode_of(v["status"]), str(f["turn"]),
+                      RR.format_age(v["age_seconds"]), RT.format_tokens(tok), flag],
+                     style))
+    return rows
+
+
+def render_watch(data, settings, color=False, now=None, tokens=RT.run_tokens):
+    """One frame of the watch view, as text (no screen-clear code)."""
+    now = now or datetime.now(timezone.utc)
+    stamp = now.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+    lines = [f"runs · every {settings['run_watch_interval_seconds']}s · {stamp} · "
+             f"Ctrl-C stops · age limit {settings['run_age_limit_minutes']}m, "
+             f"new finished < {settings['run_recent_minutes']}m",
+             live_line(data["live_view"])]
+    if not data["runs"]:
+        lines.append(f"no open runs in {R.RUNS_DIR}")
+    else:
+        rows = watch_rows(data, settings, tokens)
+        widths = [max(len(c[i]) for c, _ in rows) for i in range(len(rows[0][0]))]
+        for cells, style in rows:
+            text = "  ".join(c.ljust(w) for c, w in zip(cells, widths)).rstrip()
+            if color and style:
+                text = _SGR[style] + text + _RESET
+            lines.append(text)
+    hidden = data.get("hidden_ended", 0)
+    if hidden:
+        lines.append(f"{hidden} ended run(s) hidden")
+    return "\n".join(lines) + "\n"
+
+
+def load_watch_settings():
+    """WATCH_CONFIG values from `.workspace/config.yml`. Exits on a bad value."""
+    from _status_lib import StatusError, load_config  # PyYAML, only when needed
+    try:
+        return R.watch_settings(load_config())
+    except (StatusError, R.RunStatusError) as e:
+        sys.exit(f"runs: {e}")
+
+
+class _Stop(Exception):
+    pass
+
+
+def _raise_stop(_signum, _frame):
+    raise _Stop()
+
+
+def watch(settings, live=True, include_ended=False, count=None, out=None):
+    """Redraw until Ctrl-C (SIGINT) or SIGTERM, or after `count` frames.
+
+    On a terminal each frame clears the screen first. Otherwise frames are
+    printed one after another, so a log or a pipe keeps them all. Returns 0."""
+    out = out or sys.stdout
+    color, tty = use_color(out), hasattr(out, "isatty") and out.isatty()
+    # Set the handlers explicitly: a shell starts a background job with
+    # SIGINT ignored, and the view must still stop cleanly.
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, _raise_stop)
+    n = 0
+    try:
+        while True:
+            frame = render_watch(RR.read_runs(live=live, include_ended=include_ended),
+                                 settings, color=color)
+            out.write((_CLEAR if tty else ("\n" if n else "")) + frame)
+            out.flush()
+            n += 1
+            if count is not None and n >= count:
+                break
+            time.sleep(settings["run_watch_interval_seconds"])
+    except _Stop:
+        pass
+    finally:
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(sig, signal.SIG_DFL)
+    if count is None or n < count:
+        out.write("watch stopped\n")
+    out.flush()
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -159,10 +314,31 @@ def main(argv=None):
             p.add_argument("run", metavar="RUN_ID")
         if name == "list":
             p.add_argument("--all", action="store_true", help="include ended runs")
+            p.add_argument("--watch", action="store_true",
+                           help="redraw every N seconds until Ctrl-C (011)")
+            p.add_argument("--interval", type=int, metavar="N",
+                           help="seconds between redraws (default: config.yml "
+                                "run_watch_interval_seconds, else 10)")
+            p.add_argument("--count", type=int, metavar="N",
+                           help="stop after N redraws (for scripts and tests)")
         p.add_argument("--json", action="store_true", help="machine-readable output")
         p.add_argument("--no-live", action="store_true", help="skip `claude agents`")
     a = ap.parse_args(argv)
     live = not a.no_live
+    if a.cmd == "list" and (a.interval is not None or a.count is not None) \
+            and not a.watch:
+        ap.error("--interval and --count go with --watch")
+    if a.cmd == "list" and a.watch:
+        if a.json:
+            ap.error("--watch is a terminal view; for JSON use --json without it")
+        if a.interval is not None and a.interval < 1:
+            ap.error("--interval must be 1 or more")
+        if a.count is not None and a.count < 1:
+            ap.error("--count must be 1 or more")
+        settings = load_watch_settings()
+        if a.interval is not None:
+            settings["run_watch_interval_seconds"] = a.interval
+        return watch(settings, live=live, include_ended=a.all, count=a.count)
     if a.cmd == "list":
         data = RR.read_runs(live=live, include_ended=a.all)
         if a.json:

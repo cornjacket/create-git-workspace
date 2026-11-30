@@ -61,6 +61,7 @@ EXPECTED_TRACKED="\
 .workspace/scripts/_repos_edit.py
 .workspace/scripts/_runs_lib.py
 .workspace/scripts/_runs_reader.py
+.workspace/scripts/_runs_tokens.py
 .workspace/scripts/_status_lib.py
 .workspace/scripts/add-repo.py
 .workspace/scripts/add-worktree.py
@@ -3687,7 +3688,7 @@ PY
 # 8y. On-main runs and the merge on request (dispatch 013, decisions 25-27)
 #
 # start-work.py makes a work/<task> branch in its own worktree by default
-# (decision 27); --branch is an accepted no-op alias. --main opts in to the
+# (decision 27); --branch is an unknown flag (removed in 011). --main opts in to the
 # repo's main checkout: no worktree, no local-list entry, at most one open
 # on-main run per repo, and only from a clean main checkout on its default
 # branch.
@@ -3768,18 +3769,22 @@ print(" ".join(sorted(d))); print("\n".join(d["claudeMdExcludes"]))' "$M1/settin
   assert_no_file "...still nothing made" "$runs/$day-alpha-62"
 
   # A branch run of the same repo may run beside it: its own worktree.
-  # --branch is the default (decision 27); passing it is accepted and changes nothing.
-  out=$(sw alpha 63 --branch --title "Beside" --prompt p); rc=$?
-  assert_eq "a --branch run (the no-op alias) starts while the on-main run is open" "0" "$rc"
+  # Branch mode is the default (decision 27): no flag.
+  out=$(sw alpha 63 --title "Beside" --prompt p); rc=$?
+  assert_eq "a branch run (no flag) starts while the on-main run is open" "0" "$rc"
   assert_file "...in its own worktree" "$ws/alpha-work-63/.git"
   wait_for 10 run_not_running "$runs/$day-alpha-63"
   assert_eq "...recorded as mode branch" "branch work/63" \
     "$(echo $(run_field "$runs/$day-alpha-63" mode) $(run_field "$runs/$day-alpha-63" branch))"
   assert_fails "--base with --main is refused" \
     sh -c "cd '$ws' && PATH='$stub:$PATH' python3 '$S/start-work.py' alpha 64 --main --title T --prompt p --base main"
-  assert_fails "--main with --branch is refused" \
+  # The --branch alias is gone (013 follow-up, 011 part 1): an unknown flag.
+  out=$(sw alpha 64 --branch --title T --prompt p); rc=$?
+  assert_eq "--branch is an unknown flag now (argparse usage error, exit 2)" "2" "$rc"
+  assert_grep "...named as unrecognized" 'unrecognized arguments: --branch' <(printf '%s\n' "$out")
+  assert_fails "...also with --main" \
     sh -c "cd '$ws' && PATH='$stub:$PATH' python3 '$S/start-work.py' alpha 64 --main --branch --title T --prompt p"
-  assert_no_file "...and neither makes a run" "$runs/$day-alpha-64"
+  assert_no_file "...and none of these makes a run" "$runs/$day-alpha-64"
   assert_no_file "...or a worktree" "$ws/alpha-work-64"
 
   # --- run-end on an on-main run: ended, nothing removed ---
@@ -3900,6 +3905,169 @@ print(" ".join(sorted(d))); print("\n".join(d["claudeMdExcludes"]))' "$M1/settin
     "$(git -C "$bare" for-each-ref --format='%(refname) %(objectname)')"
   assert_empty "...and the wrapper's git status is clean" "$(git -C "$ws" status --porcelain)"
   assert_empty "...and no temporary file is left" "$(find "$runs" -name '.*.tmp')"
+}
+
+# ---------------------------------------------------------------------------
+# 8z. The watch view (dispatch 011, decision 21)
+#
+# `make runs ARGS=--watch` redraws `read_runs()` every N seconds: one line per
+# open run with repo, task, title, state, mode, turn, age, tokens and an age
+# flag. Fixture records only; `claude` is the 8w STUB with an empty live view.
+# The token count reads transcripts under $CLAUDE_CONFIG_DIR/projects, here a
+# sandbox folder, never ~/.claude.
+# ---------------------------------------------------------------------------
+test_watch_view() {
+  section "8z. The watch view (dispatch 011)"
+  local ws; ws=$(new_ws ws-watch)
+  local S="$ws/.workspace/scripts" runs="$ws/.workspace/runs"
+  local stub="$SANDBOX/watch-stub-bin"; write_dispatch_stub "$stub"
+  local cfgdir="$SANDBOX/watch-claude"; rm -rf "$cfgdir"
+  local agents="$SANDBOX/watch-agents.json"; printf '[]\n' > "$agents"
+  local out rc
+
+  # mkw <id> <task> <state> <minutes-old> <mode> [ended] — one fixture record;
+  # prints its session ID.
+  mkw() {
+    mkdir -p "$runs/$1"
+    python3 - "$S" "$runs/$1" "$@" <<'PY'
+import sys, uuid; sys.path.insert(0, sys.argv[1]); import _runs_lib as R
+from datetime import datetime, timedelta, timezone
+rdir, _id, task, state, mins, mode = sys.argv[2:8]
+ended = len(sys.argv) > 8
+when = (datetime.now(timezone.utc) - timedelta(minutes=int(mins))).isoformat(timespec="seconds")
+sid = str(uuid.uuid4())
+s = R.new_status(repo="kid", task=task, title=f"Watch task {task}", worktree="/nowhere",
+                 branch="main" if mode == "main" else f"work/{task}", session_id=sid)
+s.update(state=state, pid=None, exit_code=None if state == "running" else 0,
+         result_file=None if state == "running" else "turns/1.json", mode=mode,
+         updated_at=when, ended_at=when if ended else None)
+R.write_status(rdir, s)
+# write_status stamps updated_at with now: set the fixture age after it.
+import json, os
+f = os.path.join(rdir, R.STATUS_FILE); d = json.load(open(f)); d["updated_at"] = when
+open(f, "w").write(json.dumps(d))
+print(sid)
+PY
+  }
+  local Wold=2026-11-20-kid-wold Wnew=2026-11-21-kid-wnew Fnew=2026-11-22-kid-fnew
+  local Fold=2026-11-23-kid-fold Stp=2026-11-24-kid-stp Run=2026-11-25-kid-run
+  local End=2026-11-26-kid-end
+  local sWold sFnew sRun
+  sWold=$(mkw $Wold wold waiting 120 branch)
+  mkw $Wnew wnew waiting 5 branch >/dev/null
+  sFnew=$(mkw $Fnew fnew finished 10 main)
+  mkw $Fold fold finished 2880 branch >/dev/null
+  mkw $Stp stp stopped 30 branch >/dev/null
+  sRun=$(mkw $Run run running 90 branch)      # no PID, old: the reader's MISMATCH
+  mkw $End end finished 5 branch ended >/dev/null
+
+  # Transcripts. Fnew: one response written as two records (same message.id,
+  # same usage), one more response, a half-written last line, and a
+  # subagent file. Counted once each: in = (10+100+1000) + (5+0+2000) +
+  # sub (1+2+3) = 3121; out = 50 + 7 + 4 = 61. The running run has a
+  # transcript too, but a running run shows no count.
+  local proj="$cfgdir/projects/-some-encoded-path"
+  mkdir -p "$proj/$sFnew/subagents"
+  {
+    printf '{"type":"user","message":{"role":"user","content":"go"}}\n'
+    printf '{"type":"assistant","requestId":"r1","message":{"id":"msg_1","usage":{"input_tokens":10,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":50}}}\n'
+    printf '{"type":"assistant","requestId":"r1","message":{"id":"msg_1","usage":{"input_tokens":10,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":50}}}\n'
+    printf '{"type":"assistant","requestId":"r2","message":{"id":"msg_2","usage":{"input_tokens":5,"cache_read_input_tokens":2000,"output_tokens":7}}}\n'
+    printf '{"type":"assistant","message":{"id":"msg_3","usa'
+  } > "$proj/$sFnew.jsonl"
+  printf '{"type":"assistant","isSidechain":true,"message":{"id":"msg_s","usage":{"input_tokens":1,"cache_creation_input_tokens":2,"cache_read_input_tokens":3,"output_tokens":4}}}\n' \
+    > "$proj/$sFnew/subagents/agent-a1.jsonl"
+  printf '{"type":"assistant","message":{"id":"m","usage":{"input_tokens":9,"output_tokens":9}}}\n' \
+    > "$proj/$sRun.jsonl"
+  assert_eq "the token sum counts each message.id once, subagents included" \
+    "3121 61 2" \
+    "$(cd "$S" && CLAUDE_CONFIG_DIR="$cfgdir" python3 -c '
+import sys, _runs_lib as R, _runs_tokens as T
+t = T.run_tokens(R.read_status(sys.argv[1])); print(t["in"], t["out"], t["files"])' "$runs/$Fnew" 2>&1)"
+  assert_eq "...and a run with no transcript has no count" "None -" \
+    "$(cd "$S" && CLAUDE_CONFIG_DIR="$cfgdir" python3 -c '
+import sys, _runs_lib as R, _runs_tokens as T
+t = T.run_tokens(R.read_status(sys.argv[1])); print(t, T.format_tokens(t))' "$runs/$Wold" 2>&1)"
+
+  # --- one redraw, color off, then stop ---
+  local hashes; hashes=$(cat "$runs"/*/status.json | file_hash /dev/stdin)
+  out=$(cd "$ws" && PATH="$stub:$PATH" STUB_AGENTS="$agents" CLAUDE_CONFIG_DIR="$cfgdir" \
+          NO_COLOR=1 make runs ARGS="--watch --count 1" 2>&1); rc=$?
+  printf '%s\n' "$out" | sed 's/^/      /'
+  assert_eq "make runs ARGS='--watch --count 1' draws one frame and exits 0" "0" "$rc"
+  assert_eq "...exactly one frame" "1" "$(printf '%s\n' "$out" | grep -c '^runs · every ')"
+  assert_grep "the header names the config defaults: 10s, 60m, 120m" \
+    '^runs · every 10s · .* · Ctrl-C stops · age limit 60m, new finished < 120m$' <(printf '%s\n' "$out")
+  assert_grep "it lists the columns" '^REPO +TASK +TITLE +STATE +MODE +TURN +AGE +TOKENS +FLAG$' <(printf '%s\n' "$out")
+  assert_grep "an old waiting run is flagged over the age limit" '^kid +wold +Watch task wold +waiting +branch +1 +2h +- +over 60m$' <(printf '%s\n' "$out")
+  assert_grep "a recent waiting run is not flagged" '^kid +wnew .* waiting +branch +1 +5m +-$' <(printf '%s\n' "$out")
+  assert_grep "a recent finished run is new, on main, with its token count" '^kid +fnew .* finished +main +1 +10m +3.1k/61 +new$' <(printf '%s\n' "$out")
+  assert_grep "an old finished run has no flag (it is only dimmed)" '^kid +fold .* finished +branch +1 +2d +-$' <(printf '%s\n' "$out")
+  assert_grep "a stopped run has no flag" '^kid +stp .* stopped +branch +1 +30m +-$' <(printf '%s\n' "$out")
+  assert_grep "a running run with no live process is a MISMATCH, with no token count" '^kid +run .* running +branch +1 +1h +- +MISMATCH$' <(printf '%s\n' "$out")
+  assert_no_grep "an ended run is not listed" '^kid +end ' <(printf '%s\n' "$out")
+  assert_grep "...it is counted" '^1 ended run\(s\) hidden$' <(printf '%s\n' "$out")
+  assert_no_grep "no escape code with NO_COLOR, nor on a pipe" $'\033' <(printf '%s\n' "$out")
+  assert_eq "the watch view rewrites no status.json" "$hashes" "$(cat "$runs"/*/status.json | file_hash /dev/stdin)"
+
+  # --- color, only on a terminal and only without NO_COLOR ---
+  assert_eq "color: red over the limit, bold new, dim old; plain rows stay plain" \
+    "red bold dim plain" \
+    "$(cd "$S" && CLAUDE_CONFIG_DIR="$cfgdir" python3 -c '
+import runs, _runs_reader as RR
+s = {"run_watch_interval_seconds": 10, "run_age_limit_minutes": 60, "run_recent_minutes": 120}
+text = runs.render_watch(RR.read_runs(live=False), s, color=True)
+def style(task):
+    line = next(l for l in text.splitlines() if " " + task + " " in l)
+    return {"\033[31;1m": "red", "\033[1m": "bold", "\033[2m": "dim"}.get(line[:line.find("m") + 1] if line.startswith("\033") else "", "plain")
+print(style("wold"), style("fnew"), style("fold"), style("wnew"))' 2>&1)"
+  assert_eq "color is on for a terminal, off with NO_COLOR or off a terminal" "True False False" \
+    "$(cd "$S" && python3 -c '
+import os, runs
+class Tty:
+    def isatty(self): return True
+class Pipe:
+    def isatty(self): return False
+os.environ.pop("NO_COLOR", None); a = runs.use_color(Tty()); b = runs.use_color(Pipe())
+os.environ["NO_COLOR"] = "1"; print(a, runs.use_color(Tty()), b)' 2>&1)"
+
+  # --- config.yml sets the limits; --interval overrides the interval ---
+  cp "$ws/.workspace/config.yml" "$SANDBOX/watch-config.bak"
+  printf 'run_watch_interval_seconds: 7\nrun_age_limit_minutes: 180\nrun_recent_minutes: 5\n' >> "$ws/.workspace/config.yml"
+  out=$(cd "$ws" && PATH="$stub:$PATH" STUB_AGENTS="$agents" CLAUDE_CONFIG_DIR="$cfgdir" \
+          make runs ARGS="--watch --count 1" 2>&1)
+  assert_grep "config.yml sets the interval and both limits" '^runs · every 7s · .* age limit 180m, new finished < 5m$' <(printf '%s\n' "$out")
+  assert_grep "...a 2h waiting run is under a 180m limit" '^kid +wold .* waiting +branch +1 +2h +-$' <(printf '%s\n' "$out")
+  assert_grep "...a 10m finished run is not new under a 5m window" '^kid +fnew .* finished +main +1 +10m +3.1k/61$' <(printf '%s\n' "$out")
+  out=$(cd "$ws" && PATH="$stub:$PATH" STUB_AGENTS="$agents" make runs ARGS="--watch --count 1 --interval 3" 2>&1)
+  assert_grep "--interval overrides config.yml" '^runs · every 3s · ' <(printf '%s\n' "$out")
+  printf 'run_age_limit_minutes: 0\n' >> "$ws/.workspace/config.yml"
+  out=$(cd "$ws" && PATH="$stub:$PATH" make runs ARGS="--watch --count 1" 2>&1); rc=$?
+  if [ "$rc" -ne 0 ]; then ok "a bad config value is refused"; else bad "a bad config value is refused" "$out"; fi
+  assert_grep "...naming the key" 'run_age_limit_minutes in config.yml must be a whole number, 1 or more; got 0' <(printf '%s\n' "$out")
+  cp "$SANDBOX/watch-config.bak" "$ws/.workspace/config.yml"
+
+  # --- flag misuse ---
+  assert_fails "--watch with --json is refused" python3 "$S/runs.py" list --watch --json --count 1
+  assert_fails "--count without --watch is refused" python3 "$S/runs.py" list --count 1
+  assert_fails "--interval 0 is refused" python3 "$S/runs.py" list --watch --interval 0 --count 1
+
+  # --- Ctrl-C stops it cleanly: SIGINT to the process group, as a terminal sends ---
+  out=$(cd "$ws" && PATH="$stub:$PATH" STUB_AGENTS="$agents" python3 - "$S/runs.py" <<'PY'
+import os, signal, subprocess, sys, time
+p = subprocess.Popen([sys.executable, sys.argv[1], "list", "--watch", "--interval", "1"],
+                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                     start_new_session=True)
+time.sleep(2.5)
+os.killpg(p.pid, signal.SIGINT)
+out, _ = p.communicate(timeout=15)
+print(f"rc={p.returncode} frames={out.count('runs · every ')} "
+      f"stopped={'watch stopped' in out} traceback={'Traceback' in out}")
+PY
+)
+  assert_grep "Ctrl-C: exit 0 after more than one redraw, 'watch stopped', no traceback" \
+    '^rc=0 frames=([2-9]|[1-9][0-9]) stopped=True traceback=False$' <(printf '%s\n' "$out")
+  assert_empty "the watch view leaves the wrapper clean" "$(git -C "$ws" status --porcelain)"
 }
 
 # ---------------------------------------------------------------------------
@@ -4322,6 +4490,7 @@ main() {
   test_run_status_and_reply
   test_run_end
   test_on_main_and_merge
+  test_watch_view
   test_local_remote
   test_github_remote
   test_live_start_work

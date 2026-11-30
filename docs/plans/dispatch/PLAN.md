@@ -54,33 +54,31 @@ fast-forward only (decision 25; `013`).
 _Rewritten wholesale by `/wrap` at the end of each session — state, not a log.
 Never append a new dated entry; overwrite._
 
-- **current task** — `013`, built 2026-11-30; not closed. Decisions 25
-  (the leader merges on request, fast-forward only; amends 3), 26 (on-main
-  default) and 27 (branch mode is the default again; `--main` opts in;
-  amends 26) recorded. `start-work.py` makes a branch in its own worktree
-  unless `--main`; `--branch` is an accepted no-op alias; `make run-merge`;
-  `run-end` on an on-main run removes nothing; schema 4 adds `mode`. Suite
-  `8y`; live section `11` runs one default branch run and one `--main` run.
-- **earlier** — `005` built 2026-11-30 (suite `8x`), not closed: `run-end`,
-  `run-stop`, `runs-clean`, schema 3. `004` built 2026-11-30 (suite `8w`).
-  `003` rebuilt 2026-11-29 under decision 22 (suite `8v`). `002` steps 1-5
-  (suite `8s`-`8u`), decision 20's machine-local worktree list, and `001`
-  (`8r`), all 2026-11-28.
-- **next concrete step** — the workspace leader's rules and procedure must
-  learn branch mode as the default, `--main` for tiny edits, and
-  `run-merge` (the leader's change, not this repo's; `013` done-when 8).
-  They may keep passing `--branch` until then: it is a no-op alias. Then
-  `011` on `004`'s reader (decision 21): call
-  `_runs_reader.read_runs()` (open runs only; `include_ended=True` for all),
-  or read `make runs ARGS=--json`. It still needs the owner's calls listed in
-  `011`'s done-when. `25` phase 1 has no measure yet; `005` leaves it as a
-  note. Reading `keep` from `config.yml` waits on `dogfood` `32` open
-  question 3.
+- **current task** — `011` part 1, the watch view, built 2026-11-30
+  (suite `8z`); not closed. `make runs ARGS=--watch` redraws
+  `read_runs()` with mode, age flags (`over <N>m`, `MISMATCH`, `new`,
+  dimmed old) and token counts from the transcript (`_runs_tokens.py`).
+  Config keys `run_watch_interval_seconds` (10), `run_age_limit_minutes`
+  (60), `run_recent_minutes` (120). The push alert is written up as four
+  proposals in `011`, not built. In `013`: the `--branch` alias is
+  removed, and merge-6 is confirmed by the owner.
+- **earlier** — `013` built 2026-11-30 (suite `8y`), not closed; decisions
+  25-27. `005` (`8x`) and `004` (`8w`) built 2026-11-30. `003` rebuilt
+  2026-11-29 under decision 22 (`8v`). `002` steps 1-5 (`8s`-`8u`),
+  decision 20's machine-local worktree list, and `001` (`8r`), all
+  2026-11-28.
+- **next concrete step** — the owner decides the four push-alert
+  proposals in `011`, and whether this build's verb, defaults and token
+  method go into **Decisions**. Then build the alert. Open question 13
+  (the leaked `make` environment) needs a call before more children run
+  `make`. The workspace leader's rules must drop `--branch`: it is now
+  refused (the leader's change, not this repo's; `013` done-when 8).
+  `011` gap 5 (the leader's status file) is still open. `25` phase 1 has
+  no measure yet. Reading `keep` from `config.yml` waits on `dogfood` `32`
+  open question 3.
 - **files mid-edit** — none.
 - **uncommitted / unpushed** — none uncommitted; not pushed.
-- **open questions** — see **Open questions**. `013` asks the owner to
-  confirm two refusals it added: merge-6, and `--main` with `--branch`
-  (both in `013`).
+- **open questions** — see **Open questions**; 13 is new.
 
 ## Why
 
@@ -159,7 +157,7 @@ In build order.
 
 `009` is done (decision 14), and `001`-`004` were revised to match it on
 2026-11-28. `001` is done (2026-11-28). `002`, `003`, `004` and `005` are
-built; `011` is next (decision 21). The three pulled-in
+built; `011`'s watch view is built (decision 21), its push alert is proposed. The three pulled-in
 tasks gate `002` (`12`, `32`) and `005` (`12`, `25`). Their
 canonical status lives in their own files, not here.
 
@@ -174,9 +172,9 @@ canonical status lives in their own files, not here.
 | 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — steps 1-5 built 2026-11-28 (suite `8s`-`8u`, live section `11`); worktrees moved to the machine-local list the same day (decision 20); done-when 7's resume half passed 2026-11-30 through `004`'s reply verb | built, not closed |
 | 003 | the end-of-turn state, set by the turn script — decision 22 dropped the `Stop` hook built 2026-11-28; rebuilt in `run-turn.py` 2026-11-29 (suite `8v`, live section `11`); implements decision 17 | built, not closed |
 | 004 | status, questions, and replies: `status.json` as the record, `claude agents` as the live view — built 2026-11-30 (suite `8w`, live section `11`); settles open question 12 (decision 23) | built, not closed |
-| 011 | need: a periodic, read-only status dashboard for the leader and its children — built right after `004`, on `004`'s reader (decision 21): a watch view and a push alert | todo |
+| 011 | need: a periodic, read-only status dashboard for the leader and its children — on `004`'s reader (decision 21): a watch view and a push alert. Watch view built 2026-11-30 (suite `8z`): `make runs ARGS=--watch`, age flags, token counts; push alert proposed, not built | watch view built, not closed |
 | 005 | end of run: branch for review, worktree removal after merge — built 2026-11-30 under decision 24 (suite `8x`, live section `11`): `make run-end`, `make run-stop`, `make runs-clean`, ended runs hidden from `make runs`; `25`'s divergence measure left as a note. Merging moved to `013` (decision 25) | built, not closed |
-| 013 | on-main mode, and the merge on request — built 2026-11-30 under decisions 25 and 26 (suite `8y`, live section `11`); default swapped the same day under decision 27: branch mode by default, `start-work --main` opts in to on-main; `make run-merge`, fast-forward only; schema 4 | built, not closed |
+| 013 | on-main mode, and the merge on request — built 2026-11-30 under decisions 25 and 26 (suite `8y`, live section `11`); default swapped the same day under decision 27: branch mode by default, `start-work --main` opts in to on-main; `make run-merge`, fast-forward only; schema 4. `--branch` alias removed and merge-6 confirmed 2026-11-30 | built, not closed |
 | 006 | the leader skill gains work start | todo |
 | 007 | acceptance tests | todo |
 | 012 | need: a lean `CLAUDE.md` in every workspace once `dispatch` and the `proposals` leader skill ship — the interim leader rules leave it | todo |
@@ -477,7 +475,9 @@ a second status format.
 
 **Shape — decided (decision 21).** Both outputs run `004`'s reader, the one
 behind `make runs`, so the views can never disagree. Not decided: the verb
-name, `make runs --watch` or `make dashboard`.
+name, `make runs --watch` or `make dashboard`. *Part 1 built
+`make runs ARGS=--watch`, with its reasons below; the owner can still
+record a different choice.*
 
 **Related:**
 
@@ -493,7 +493,149 @@ installed and removed, its interval, and the notification tool. They are written
 is filed as its own tasks or folded into `001`-`004`, building only what `009`
 shows Claude Code does not already give.
 
-**Out:** no code and no design decisions in this task.
+**Out:** no code and no design decisions in this task. *Superseded for the
+watch view by the owner's brief of 2026-11-30, which asked to build it
+(part 1 below). The push alert stays proposal-only.*
+
+**Built 2026-11-30, part 1: the watch view** (suite section `8z`). Built
+under the owner's brief; the choices below are this build's, within that
+brief, and the owner can change any of them.
+
+- **Verb: `make runs ARGS=--watch`** (`runs.py list --watch`), not a
+  `make dashboard` alias. Why:
+  - One verb, one reader: the watch is `make runs` redrawn, and `--all` and
+    `--no-live` work the same in both.
+  - No second `make` target to keep in step with the first.
+  - Decision 21 names `make runs --watch` first.
+- **The reader:** every frame calls `_runs_reader.read_runs()`, the call
+  behind `make runs`. No second status format, and no Claude call. The
+  reader is unchanged.
+- **One line per open run:** repo, task, title, state, mode (`main` or
+  `branch`), turn, age, tokens, flag. A header line names the interval, the
+  time, and both limits. Ended runs are hidden with a count, as in
+  `make runs`.
+- **Redraw:** on a terminal, each frame clears the screen. Off a terminal,
+  frames are printed one after another, so a pipe or a log keeps them.
+  `--interval N` overrides the interval for one call. `--count N` stops
+  after N frames (for scripts and tests). `--json` is refused with
+  `--watch`.
+- **Ctrl-C:** SIGINT or SIGTERM stops the loop. It prints `watch stopped`
+  and exits 0, with no traceback. The script sets its own SIGINT handler,
+  because a shell starts a background job with SIGINT ignored. Under
+  `make`, `make` itself ends on the same SIGINT, as for any target; it
+  prints no error line.
+- **Age flags (gap 2).** The FLAG column says it in words, and color repeats
+  it:
+
+  | Run | FLAG | Color |
+  |---|---|---|
+  | `running` or `waiting`, older than the age limit | `over <N>m` | red |
+  | `running`, no live process (the reader's mismatch) | `MISMATCH` | red |
+  | `finished`, younger than the recent window | `new` | bold |
+  | `finished`, older | none | dimmed |
+  | ended (`--all`) | none | dimmed |
+
+  `stopped` gets no flag: gap 2 names none. Color is off when `NO_COLOR` is
+  set to any non-empty value, or when the output is not a terminal.
+- **Config keys,** in `.workspace/config.yml`, defaults in
+  `_runs_lib.WATCH_CONFIG`. The template carries them as comments, like
+  `run_retention_days`. A bad value (not a whole number, or under the
+  minimum) stops the view with a message naming the key.
+
+  | Key | Default | Minimum |
+  |---|---|---|
+  | `run_watch_interval_seconds` | 10, the interval of the `claude-children` loop in `dotfiles` | 1 |
+  | `run_age_limit_minutes` | 60 | 1 |
+  | `run_recent_minutes` | 120 | 0 |
+
+- **Token count (gap 4): built**, in `_runs_tokens.py`, for `waiting`,
+  `finished` and `stopped` runs only. A `running` run shows `-`: its
+  transcript is still being written.
+  - **Where:** `<config>/projects/*/<session_id>.jsonl` and
+    `<config>/projects/*/<session_id>/subagents/*.jsonl`, where `<config>`
+    is `$CLAUDE_CONFIG_DIR`, else `~/.claude`. It finds the session ID in
+    any project folder rather than encode the run's folder path: a
+    symlinked path (`/tmp`, `/private/tmp`) encodes differently from the
+    path on record.
+  - **The format** (2.1.332, checked on six real transcripts on
+    2026-11-30): an API response is an `assistant` record with
+    `message.id` and `message.usage`. Claude Code writes one record per
+    content block, and each repeats the same `id` and `usage`. In every
+    file checked, the repeats were identical. So the sum counts each
+    `message.id` once; a plain sum counts a response two or three times.
+  - **The count:** `in` = input + cache creation + cache read; `out` =
+    output. This is the split `cadence` `30` names. Cache reads are most of
+    `in`: this build's own session read `4.6M/34k`.
+  - **Safe:** read-only. A non-JSON line (a half-written last line) is
+    skipped. An unreadable file gives `-` for the run, never a partial
+    count. Results are cached by file size and mtime, so a redraw re-reads
+    only a changed file.
+  - **Risk:** the transcript is an internal file, not a documented
+    interface. A format change shows as wrong counts, not a crash.
+    `cadence` `30`'s method, the `usage` in `--output-format json`, is
+    documented; the run folder already keeps it per turn in
+    `turns/<n>.json`. It was not used here: it misses a killed turn, and
+    the brief named the transcript.
+
+| Brief item | Result |
+|---|---|
+| one redraw against fixture runs, color off, then stop | pass (`8z`): one frame, every column, no escape code with `NO_COLOR` on a pipe |
+| age flags | pass: `over 60m`, `MISMATCH`, `new`, none for old `finished` and for `stopped`; red, bold and dim on a terminal, plain without |
+| config defaults, config values, a bad value, `--interval` | pass |
+| token count | pass: duplicate records counted once, subagents included, a half-written line skipped, no count for a `running` run |
+| Ctrl-C | pass: SIGINT to the process group after two or more frames gives exit 0, `watch stopped`, no traceback |
+| no `status.json` rewritten, wrapper clean | pass |
+
+**Push alert: proposals for the owner, not built.** Each item below is a
+**proposal**. None is a decision until the owner records it.
+
+1. **Install and remove — proposal:** two `make` verbs,
+   `make runs-alert-install` and `make runs-alert-remove`.
+   - Install writes `~/Library/LaunchAgents/<label>.plist` and runs
+     `launchctl bootstrap gui/<uid> <plist>`. The label carries the
+     workspace name (`com.git-workspace.<name>.runs-alert`), so two
+     workspaces on one machine do not collide.
+   - Remove runs `launchctl bootout gui/<uid>/<label>` and deletes the
+     plist. A second install or remove does nothing and exits 0.
+   - The job runs `python3 .workspace/scripts/runs-alert.py`, with
+     `make runs-alert` to run it once by hand.
+   - No tracked wrapper file changes: the plist is per machine, like
+     `.workspace/runs/`. The guide's `pull.sh` `launchd` recipe is manual;
+     a verb is proposed here because the label and paths must match the
+     workspace exactly, and removal must be as easy as install.
+2. **Interval — proposal:** `StartInterval` 180 seconds (3 minutes), from
+   a config key `run_alert_interval_seconds`. Install reads it; a change
+   needs a reinstall. `launchd` does not run a job while the machine
+   sleeps and runs it once on wake.
+3. **Notification tool — proposal:** `osascript -e 'display notification
+   …'`, the tool `pull.sh`'s `notify()` already uses. It is built into
+   macOS and needs no install. Each alert also goes to a log,
+   `.workspace/runs/.alert.log` (the plist's `StandardErrorPath`), so a
+   missed banner is not lost. Known limits: macOS shows the banner as from
+   Script Editor, and a click does nothing. `terminal-notifier`
+   (Homebrew) fixes both but adds a dependency; not proposed as the
+   default.
+4. **"Last seen" file — proposal:** `.workspace/runs/.alert-seen.json`,
+   machine-local and written atomically. The leading dot keeps it out of
+   the reader's run list.
+   - It holds, per open run: `state`, `turn`, and whether the over-limit
+     alert has fired for that turn.
+   - An alert fires when a run's (`state`, `turn`) changes and the new
+     state is `waiting`, `finished` or `stopped`. Keying on the turn too
+     means a second `waiting` after a reply alerts again.
+   - The over-limit alert fires once per run and turn.
+   - The first run, with no file, records the current states and alerts
+     for nothing, so an install does not replay old results.
+   - An ended run drops out of the file. With no open run, the job reads
+     nothing else and posts nothing.
+   - It reads with `live=False`: the age and the states come from the
+     records, and the reader's PID check still finds a mismatch. That
+     keeps `claude agents` off a 3-minute timer.
+
+**Done when, as of 2026-11-30.** The watch view is built. Still open for
+the owner: the four push-alert proposals above, the leader's status file
+(gap 5), and recording the reader, verb, thresholds and token method in
+**Decisions** if the owner accepts this build's choices.
 
 _`001`-`004` were revised on 2026-11-28 to match decision 14 and the `009`
 results. They replace the interim leader procedure
@@ -568,7 +710,7 @@ fixed.
 | `result_file` | turn exit | `turns/<n>.json` of the last turn |
 | `started_at`, `updated_at` | at launch; every write | ISO 8601 times |
 | `ended_at` | run end (`005`) | ISO 8601 time the run ended; `null` while it is open (decision 24) |
-| `mode` | at launch | `main` (the default) or `branch` (decision 26; `013`) |
+| `mode` | at launch | `branch` (the default, decision 27) or `main` (`--main`; decision 26; `013`) |
 
 States:
 
@@ -1075,10 +1217,13 @@ launch and the end of a run, and `002` and `005` are recorded as built.
 
 **Branch mode is the default; `--main` opts in** (decision 27, amending 26,
 the same day). The default needs no flag. `--base` is refused with
-`--main`. `--branch` stays as an accepted no-op alias: the workspace
-leader's rules still pass it, and this repo does not change them.
-`--main` with `--branch` is refused, because the two name different
-modes. Every on-main refusal and the launch lock below are unchanged.
+`--main`. Every on-main refusal and the launch lock below are unchanged.
+
+**The `--branch` alias is removed** (2026-11-30, `011` part 1). The owner
+confirmed the refusal of `--main` with `--branch`, and then asked for the
+alias to go. `--branch` is now an unknown flag: `start-work` exits 2 with
+argparse's "unrecognized arguments", alone or with `--main`, and makes
+nothing. A leader that still passes it is refused, not ignored.
 
 | | on-main (`--main`) | branch (default) |
 |---|---|---|
@@ -1128,11 +1273,13 @@ Then it runs `git merge --ff-only work/<task>` in the main checkout. It never
 rebases, never resolves a conflict, never makes a merge commit, and never
 pushes. It does not end the run; the leader runs `make run-end` next.
 
-**merge-6 (added here; owner to confirm).** The brief's refusal list did not
+**merge-6 (added here; confirmed by the owner 2026-11-30).** The brief's refusal list did not
 name a running on-main run of the same repo. A merge then moves `HEAD` under
 a child that is editing the checkout, which a clean-tree check cannot catch
 between two of its writes. `run-merge` refuses that case. A `waiting` or
-`finished` on-main run does not block a merge.
+`finished` on-main run does not block a merge. The owner confirmed this
+rule on 2026-11-30: `run-merge` keeps refusing while an on-main run of the
+same repo is `running`.
 
 **Built 2026-11-30** (suite section `8y`; live section `11`, opt-in with
 `--live`):
@@ -1147,7 +1294,7 @@ between two of its writes. `run-merge` refuses that case. A `waiting` or
 | 6. `run-merge` fast-forwards a finished branch run and does not end it; it refuses a waiting run, a running run, a dirty worktree, a dirty main checkout, one off its default branch, a running on-main run of the repo, a merge that is not a fast-forward, and an on-main run, each with `main` unchanged | pass offline |
 | 7. no verb pushes | pass offline: the origin's refs are the same after every verb |
 | 8. the workspace leader's rules and procedure name branch mode as the default, `--main`, and `run-merge` | not this repo's change: the leader updates its own files |
-| 9. (decision 27) no flag gives branch mode; `--main` gives on-main; `--branch` is accepted and changes nothing; `--main --branch` is refused | pass offline (`8u`, `8y`) and live (section `11`: the marker run uses no flag, the on-main run passes `--main`) |
+| 9. (decision 27) no flag gives branch mode; `--main` gives on-main; `--branch` is accepted and changes nothing; `--main --branch` is refused | pass offline (`8u`, `8y`) and live (section `11`: the marker run uses no flag, the on-main run passes `--main`). *Since 2026-11-30 the alias is removed: `--branch` alone and with `--main` exits 2 and makes nothing (`8y`)* |
 
 The live run deleted both runs' transcripts and the `~/.claude/projects/`
 folders of its temp path; the list of project folders was the same before
@@ -1536,6 +1683,8 @@ Settled by the user on 2026-10-22 unless marked. One line each.
     - **Possible later path, not built:** `run-merge` may gain "push the
       branch for online review" as an alternative to the local
       fast-forward.
+    *Amended 2026-11-30 (owner, `013` follow-up): the `--branch` alias is
+    removed; `--branch` is now an unknown flag.*
 
 ## Open questions
 
@@ -1663,6 +1812,16 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
     leader may need to serialize resumes per run. What Claude Code does if
     two do run stays untested; the refusal makes it unreachable through the
     verbs.
+13. **Should a turn start with a clean `make` environment?** Found
+    2026-11-30 by the `011` part 1 child. The leader started it with
+    `make start-work ARGS="…"`. `make` exports `MAKEFLAGS` (holding
+    `ARGS=…`), `MAKELEVEL` and `ARGS` to its children, and the turn
+    inherits them. So every `make` the child runs gets the leader's
+    `ARGS`: the child's `make runs` became `runs.py list create-git-workspace
+    011-watch --title …` and failed. The test suite failed 52 checks until
+    it ran under `env -u MAKEFLAGS -u MAKELEVEL -u MFLAGS -u ARGS`. A likely
+    fix: `_runs_lib.spawn_turn` drops those four variables from the turn's
+    environment. Not built: outside `011`'s brief.
 
 ### CLI facts
 
@@ -1686,7 +1845,10 @@ depends on it.
 
 Transcripts are written to
 `~/.claude/projects/<encoded-cwd>/<session-id>.jsonl`, so the recorded session ID
-names the transcript.
+names the transcript. Subagent turns go to
+`<encoded-cwd>/<session-id>/subagents/*.jsonl`. One API response is written as
+one record per content block, each with the same `message.id` and `usage`
+(2.1.332; `011` part 1), so a token sum must count each `message.id` once.
 
 **Found at launch** (2.1.308, when the leader started this effort's planning
 session):
