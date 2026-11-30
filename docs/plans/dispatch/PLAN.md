@@ -37,7 +37,7 @@ and work start (this effort).
  ┌─ child repo · main checkout ─┐    ┌─ child repo · registered worktree ─┐
  │ CHILD session (repo's rules) │    │ CHILD session (repo's rules)        │
  │ creates + commits task 31    │    │ builds on a branch, commits         │
- │ replies: "31"                │    │ Stop hook ─► status.json            │
+ │ replies: "31"                │    │ turn script ─► status.json          │
  └──────────────────────────────┘    │ questions ◄──► leader ◄──► you      │
                                      └─────────────────────────────────────┘
          task system: owns accepted work           you review + merge
@@ -48,26 +48,26 @@ and work start (this effort).
 _Rewritten wholesale by `/wrap` at the end of each session — state, not a log.
 Never append a new dated entry; overwrite._
 
-- **current task** — `003`, built 2026-11-28; not closed. The merge check
-  passed (2.1.332, CLI facts): `--settings` hooks merge with the child's own.
-  `stop-hook.py` marks each turn end (`hook_turn`, `hook_at`, schema 2) and
-  sets `waiting` or `finished` by decision 17. The settings writer injects
-  it. Suite `8v` covers it offline; live section `11` passes done-when 1-3.
-- **earlier the same day** — `002` steps 1-5 (suite `8s`-`8u`), decision 20's
+- **current task** — `003`, rebuilt 2026-11-29 under decision 22; not
+  closed. The owner dropped the `Stop` hook (open question 10). After a clean
+  exit, `run-turn.py` reads the `result` text in `turns/<n>.json` and applies
+  decision 17. `stop-hook.py`, `hook.log` and `hook_turn` / `hook_at` are
+  gone; `status.json` is schema 1 again. Suite `8v` covers the rule offline;
+  live section `11` passes with no hook.
+- **earlier** (2026-11-28) — `002` steps 1-5 (suite `8s`-`8u`), decision 20's
   machine-local worktree list, and `001` (`8r`). `002`'s done-when 7 resume
   half still waits on `004`.
 - **next concrete step** — `004`, then `011` on its reader (decision 21).
-  `004`: replies through `run-turn.py --resume`,
-  `make runs`, and the status display. Its reader must tell a live turn by
-  `pid` and `exit_code`, not by `state`: the hook sets `waiting` or
-  `finished` just before the process exits. `hook_turn` below `turn` means
-  the hook did not mark the current turn. `005` uses `remove-worktree.py`
-  (decision 19). `25` phase 1 still feeds `005`. Reading `keep` from
-  `config.yml` waits on `dogfood` `32` open question 3.
+  `004`: replies through `run-turn.py --resume`, `make runs`, and the status
+  display. Its reader can trust `state`: the turn script sets `waiting`,
+  `finished` or `stopped` in the same write as `exit_code` and `pid: null`.
+  `005` uses `remove-worktree.py` (decision 19). `25` phase 1 still feeds
+  `005`. Reading `keep` from `config.yml` waits on `dogfood` `32` open
+  question 3.
 - **files mid-edit** — none.
 - **uncommitted / unpushed** — none uncommitted; not pushed.
-- **open questions** — see **Open questions**. Open question 10 is answered
-  except for the owner's call on decision 4.
+- **open questions** — see **Open questions**. Open question 10 is closed by
+  decision 22.
 
 ## Why
 
@@ -115,7 +115,8 @@ work-start worktree is that field made real.
 - Starting `claude -p` in the background, rooted in that worktree, and
   resuming it with `claude -p -r <id>` to answer its questions (decision 13).
 - A run directory on the workspace side for status, questions, replies, and logs.
-- A `Stop` hook, injected at launch, that writes the session's status.
+- The turn script, which writes each turn's start, exit and end state
+  (decision 22; it replaced the planned `Stop` hook).
 - Leader verbs: start work, list runs, show status, reply.
 - Removing the worktree after the user merges, through the same verb
   (decision 18).
@@ -151,7 +152,7 @@ canonical status lives in their own files, not here.
 | `dogfood` [`32`](../dogfood/32-child-sessions-skip-parent-instructions.md) | child sessions skip the instruction files above them: the lister, and the untracked settings for user-opened tabs | see `32` |
 | 001 | the run directory and its `status.json` schema — schema in `template/workspace/scripts/_runs_lib.py` | done |
 | 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — steps 1-5 built 2026-11-28 (suite `8s`-`8u`, live section `11`); worktrees moved to the machine-local list the same day (decision 20); done-when 7's resume half waits on `004` | in progress |
-| 003 | the `Stop` hook that writes `status.json` — merge check passed (2.1.332); `stop-hook.py` built 2026-11-28 (suite `8v`, live section `11`); implements decision 17 | built, not closed |
+| 003 | the end-of-turn state, set by the turn script — decision 22 dropped the `Stop` hook built 2026-11-28; rebuilt in `run-turn.py` 2026-11-29 (suite `8v`, live section `11`); implements decision 17 | built, not closed |
 | 004 | status, questions, and replies: `status.json` as the record, `claude agents` as the live view | todo |
 | 011 | need: a periodic, read-only status dashboard for the leader and its children — built right after `004`, on `004`'s reader (decision 21): a watch view and a push alert | todo |
 | 005 | end of run: branch for review, worktree removal after merge | todo |
@@ -407,7 +408,8 @@ inputs:
 - `001` — the run directory `.workspace/runs/<date>-<slug>/` and its
   `status.json` (target repo, task ID, worktree, branch, session ID, state,
   last update).
-- `003` — the `Stop` hook that writes `status.json`.
+- `003` — the end-of-turn state the turn script writes into `status.json`
+  (decision 22).
 - `004` — the leader verbs `make runs` and `make run-status`. These run on
   demand, not on an interval.
 
@@ -431,10 +433,10 @@ a second status format.
      carries the same information for plain-text or no-color output.
 3. **No task description in `status.json`.** Write it once at launch, from the
    task title, not on each update.
-4. **No token count.** The `Stop` hook can read the session transcript (the
-   hook input names its path) and sum the usage fields. That is a script, so it
-   costs no tokens. Check the transcript format against the installed version
-   first.
+4. **No token count.** A script can read the session transcript and sum the
+   usage fields. That costs no tokens. Check the transcript format against the
+   installed version first. *Decision 22 removed the `Stop` hook first named
+   here; the turn script knows the transcript path from the session ID.*
 5. **The leader has no status file.** The leader needs one too, written the
    same way.
 
@@ -512,12 +514,11 @@ Contents:
 
 | File | Written by | Holds |
 |---|---|---|
-| `status.json` | turn script (`002`), `Stop` hook (`003`) | the record — schema below |
-| `settings.json` | launch (`002`) | the `--settings` file: the `Stop` hook and `claudeMdExcludes`. Every turn passes it (decision 12) |
+| `status.json` | launch (`002`), then the turn script only (`002`, `003`; decision 22) | the record — schema below |
+| `settings.json` | launch (`002`) | the `--settings` file: `claudeMdExcludes` only, no hooks (decision 22). Every turn passes it (decision 12) |
 | `turns/<n>.prompt.md` | launch, reply (`004`) | the prompt for turn `n`: the brief for turn 1, a reply after that |
 | `turns/<n>.json` | turn script | stdout of `claude -p --output-format json` for turn `n` |
 | `turns/<n>.stderr` | turn script | stderr of turn `n` |
-| `hook.log` | `Stop` hook (`003`) | problems the hook met; absent when there were none |
 
 Beside the run directories, `.workspace/runs/worktrees.json` lists the open
 work-start worktrees (decision 20; `002` step 1). It is not part of any one
@@ -533,7 +534,7 @@ fixed.
 
 | Field | Set | Meaning |
 |---|---|---|
-| `schema` | at launch | schema version, `2` (`003` added `hook_turn`, `hook_at`) |
+| `schema` | at launch | schema version, `1`. Version 2 (`hook_turn`, `hook_at`) was withdrawn by decision 22 before any workspace ran it |
 | `repo`, `task` | at launch | target repo name in `repos.yml`, task ID in its task system |
 | `title` | at launch | the task title, once (`011` gap 3) |
 | `worktree`, `branch` | at launch | absolute worktree path, branch name |
@@ -544,7 +545,6 @@ fixed.
 | `pid` | turn start; `null` at exit | PID of the live `claude -p` process |
 | `exit_code` | turn exit | exit code of the last turn; `null` while it runs |
 | `result_file` | turn exit | `turns/<n>.json` of the last turn |
-| `hook_turn`, `hook_at` | `Stop` hook (`003`) | the last turn the hook marked, and when; `null` before its first mark |
 | `started_at`, `updated_at` | at launch; every write | ISO 8601 times |
 
 States:
@@ -554,10 +554,10 @@ States:
   (decision 16).
 - `waiting` and `finished` — the last turn exited cleanly. Decision 17 gives
   the rule that picks one. `001` only reserves the names. `003` implements the
-  rule (`_runs_lib.report_state`).
+  rule (`_runs_lib.exit_state`).
 
-Every write is atomic (write a temporary file, then rename), because the turn
-script and the hook both write.
+Every write is atomic (write a temporary file, then rename), so a reader never
+sees a half-written file.
 
 **Done when:**
 
@@ -628,8 +628,8 @@ Given a target repo and a task ID, the leader:
      on, rather than stopping the replay. Work-start worktrees no longer
      reach it; the fix stays for any `type: worktree` entry in `repos.yml`.
 2. Creates the run directory (`001`) and writes `turns/1.prompt.md`.
-3. Runs `32`'s lister and writes `settings.json`: the `Stop` hook (`003`) and
-   `claudeMdExcludes` (decisions 10 and 12). The lister lists every
+3. Runs `32`'s lister and writes `settings.json`: `claudeMdExcludes`
+   (decisions 10 and 12). No hooks (decision 22). The lister lists every
    `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/*.md` between the
    worktree and `/`, minus the `keep` list. No hardcoded paths. A worktree
    session also applies the main checkout's untracked `settings.local.json`
@@ -644,8 +644,7 @@ Given a target repo and a task ID, the leader:
      `~/.claude/CLAUDE.md` (decision 19, lister-1).
    - Writer: `write_run_settings` in the same file. It writes
      `<run>/settings.json` with `claudeMdExcludes` only, through
-     `_runs_lib.write_atomic`. The `Stop` hook key stays out until `003`:
-     an empty `hooks` could replace the child's hooks if they do not merge.
+     `_runs_lib.write_atomic`. There is no `hooks` key (decision 22).
    - CLI: `parent-instructions.py list <dir>` and
      `parent-instructions.py run-settings --run <id> --start <worktree>`.
    - `keep` is passed as absolute `--keep` paths. Reading it from
@@ -669,8 +668,8 @@ Given a target repo and a task ID, the leader:
    - `< /dev/null`: a background `-p` with no stdin waits 3 s and warns (`009`).
    - The turn script writes `running` and the PID before this command, and
      `exit_code`, `result_file` and `pid: null` after it. It sets `stopped` on
-     a non-zero exit or an empty result. Other states after a clean exit are
-     `003`'s.
+     a non-zero exit or an empty result. The state after a clean exit is
+     `003`'s rule.
    - The process must outlive the leader's shell command, for example with
      `nohup`. Check this on the installed version.
 
@@ -699,10 +698,9 @@ opt-in with `--live`):
 - Exit codes: a signal is recorded as 128 + its number (`kill` gives 143); a
   `claude` that cannot start gives 127. SIGTERM, SIGINT and SIGHUP sent to the
   turn script are passed on to `claude`, and the exit is recorded as usual.
-- **Clean exit state: `waiting`.** It is the neutral state: it claims nothing,
-  and it is what decision 17 gives when no rule has run. `003` picks
-  `finished` from the report block. If the hook already set `waiting` or
-  `finished` during the turn, the turn script keeps it.
+- **Clean exit state:** `finished` or `waiting`, by `003`'s rule (decisions
+  17 and 22). As first built, a clean exit gave `waiting` and a `Stop` hook
+  picked `finished`; decision 22 moved that rule into the turn script.
 - Every field goes through `_runs_lib.py`: `turn_launch`, `turn_started`,
   `turn_exited` and `exit_state` are there, beside the schema.
 - The launch changes **no tracked wrapper file** (decision 20). The worktree
@@ -767,90 +765,74 @@ tested against a hand-made worktree first.
    instruction file in the child, at launch and after one resume.
 8. The leader's command returns before turn 1 ends.
 
-### 003 — the `Stop` hook
+### 003 — the end-of-turn state, set by the turn script
 
-Injected through the run's `settings.json`. It fires at the end of each turn,
-under `-p` and under `-p -r` (`009`). It writes `status.json` in the run
-directory. No child repo changes (decision 4).
+The turn script (`002`, `run-turn.py`) is the only writer of a turn's end
+state (decision 22). No child repo changes, and the run injects no hook
+(decision 4 as amended).
 
-The turn script (`002`) already records each exit, and the hook cannot: it
-fires before the process exits, and not at all on a crash. So the hook's job is
-narrower than first planned:
+After the `claude -p` process exits, the turn script writes the exit record
+and the state in one write:
 
-- It marks the turn end with the hook input it receives (session ID,
-  transcript path) and sets `updated_at`.
-- It sets `waiting` or `finished` by decision 17's rule.
+| Turn exit | State |
+|---|---|
+| non-zero (a crash, a kill), or `turns/<n>.json` empty or not JSON | `stopped` (decision 16) |
+| clean, report block `Status: done` | `finished` (decision 17) |
+| clean, `Status: blocked` or `needs-decision` | `waiting` |
+| clean, no report block, the unfilled template line, or no `result` text | `waiting` |
 
-Whether the turn script alone could do this, so that `003` goes, is still open
-question 10. Decision 4 names a `Stop` hook as the status channel, so `003`
-stays until the owner changes that.
+- **Input:** the `result` string of `turns/<n>.json`, the child's final
+  message (`_runs_lib.read_result`). A file that is JSON but has no `result`
+  text is a clean turn with no report block, so `waiting`.
+- **Report block:** `_runs_lib.report_status`. The last heading that holds
+  the word "report", then the first `Status:` line under it. The value must be
+  exactly `done`, `blocked` or `needs-decision` once markup is stripped. The
+  unfilled template line `done | blocked | needs-decision` gives no status.
+- **Rule:** `_runs_lib.exit_state`, through `report_state` (decision 17).
+- **No window:** the state leaves `running` in the same write that sets
+  `exit_code` and `pid: null`, after the process exits. A reader never sees
+  `waiting` or `finished` while the process still runs.
 
-**Gated by** the merge question: do hooks from `--settings` merge with the
-child's own hooks, or replace them? If they replace them, injecting this hook
-disables the child's hooks. That is not acceptable — find another channel.
-Check this first. **Answered 2026-11-28** (2.1.332, CLI facts): they merge.
+**History.** As first built (2026-11-28), a `Stop` hook injected through
+`--settings` set `waiting` or `finished` just before the process exited, and
+wrote a turn-end mark (`hook_turn`, `hook_at`, schema 2). Its live run
+passed. Decision 22 (2026-11-29) dropped it: one writer per turn, no window
+where the state ran ahead of the process, and no dependence on Claude Code
+merging `--settings` hooks with the child's own. The merge result stays in
+the CLI facts.
 
-**Built 2026-11-28** (suite section `8v`; live section `11`, opt-in with
+**Built 2026-11-29** (suite section `8v`; live section `11`, opt-in with
 `--live`):
 
-- **Hook:** [`stop-hook.py`](../../../template/workspace/scripts/stop-hook.py)
-  `--run-dir <abs run dir>`, input JSON on stdin. It uses
-  `last_assistant_message`, or the last assistant text in `transcript_path`
-  if that field is missing.
-- **Report block:** the last heading that holds the word "report", then the
-  first `Status:` line under it. The value must be exactly `done`, `blocked`
-  or `needs-decision` once markup is stripped. The unfilled template line
-  `done | blocked | needs-decision` gives no status.
-- **Rule:** `_runs_lib.report_state` (decision 17). `done` gives `finished`;
-  anything else gives `waiting`.
-- **Write:** `_runs_lib.turn_ended` sets the state, `hook_turn` (the record's
-  turn) and `hook_at`. It writes nothing, and logs why, if the input's
-  session is not the run's, or if no turn is live (`pid` null). So a session
-  resumed by hand with the run's settings cannot move the state.
-- **The turn-end mark needs its own fields.** The turn script writes
-  `updated_at` again at exit, so `updated_at` alone cannot show the hook's
-  write (done-when 2). `hook_turn` and `hook_at` are new nullable fields;
-  `SCHEMA_VERSION` is now 2.
-- **Never blocks:** it always exits 0 and prints nothing on stdout. Bad
-  input, a bad record or a wrong session goes to `<run>/hook.log`; an unknown
-  run directory goes to stderr.
-- **Injection:** `_runs_lib.stop_hook_settings` gives the `hooks` value,
-  with the script and the run directory by absolute path. `run_settings`
-  in `_instructions_lib.py` adds it beside `claudeMdExcludes`.
-- **The turn script's rule is kept:** a clean exit keeps the hook's state; a
-  non-zero exit or a missing result gives `stopped`.
-- **Found in the live run:** the hook sets the state just before the process
-  exits. For that moment, `state` is `waiting` or `finished` while `pid` is
-  still set and `exit_code` is `null`. A reader must tell a finished turn by
-  `exit_code` and `pid`, not by `state` (`004`).
-
-**Live acceptance run** (2.1.332, 2026-11-28; `run-tests.sh --live`; a
-throwaway workspace under `mktemp -d`, removed afterwards). The child repo
-had its own `Stop` hook that appended a line to a marker file. Turn 1 ended
-on a `needs-decision` report. Turn 2 ran through `run-turn.py --resume`
-(`-p -r`) and ended on a `done` report.
-
-| Done-when | Result |
-|---|---|
-| 1. both hooks run on turn 1 and on a `-p -r` turn | pass: `hook_turn` 1, then 2; the child's marker file had one line, then two |
-| 2. `status.json` shows the hook's mark for each turn | pass: `hook_turn` equals `turn` after each turn, with its `hook_at`. Offline (`8v`), turn 2's `hook_at` is later than turn 1's |
-| 3. a question gives `waiting`, the end of the task gives `finished` | pass: `waiting` after turn 1, `finished` after turn 2. Offline (`8v`): `blocked`, `needs-decision`, no block |
-| 4. the script run directly with sample input writes a valid `status.json` | pass offline (`8v`), with bad input, a wrong session and a bad record too |
-
-The live test deletes the run's transcript, then every
-`~/.claude/projects/` folder whose name is its temp path, encoded. It found
-two: the worktree's and the child's main checkout's. The list of project
-folders was the same before and after the run.
+- Offline (`8v`): turns through `run-turn.py` with a stub `claude` that
+  prints a given reply. It checks `done`, `blocked`, `needs-decision`, no
+  block, the unfilled template, a status in backticks, the last block
+  winning, no `result` text, a non-JSON and an empty result file, and a
+  `done` report with a non-zero exit. It also checks that the run's
+  `settings.json` has no `hooks` key on every turn.
+- Live (2.1.332, 2026-11-29; a throwaway workspace under `mktemp -d`, removed
+  afterwards). The child repo had its own `Stop` hook that appended a line to
+  a marker file. Turn 1 ended on a `needs-decision` report: `waiting`, exit 0.
+  Turn 2 ran through `run-turn.py --resume` (`-p -r`) and ended on a `done`
+  report: `finished`, exit 0, `pid: null`. The child's own hook ran on both
+  turns. The run's `settings.json` had no `hooks` key. The test deleted the
+  run's transcript and the two `~/.claude/projects/` folders of its temp
+  path; the list of project folders was the same before and after.
 
 **Done when:**
 
-1. A child with its own `Stop` hook, launched with the run's `settings.json`,
-   runs both hooks on turn 1 and on a `-p -r` turn.
-2. After each turn, `status.json` shows the hook's `updated_at` for that turn.
-3. Under decision 17's rule, a turn that ends on a question gives
-   `waiting`, and a turn that ends the task gives `finished`.
-4. Running the hook script directly with a sample hook input writes a valid
-   `status.json` (this is the `007` stub case).
+1. After a clean turn whose report block says `Status: done`, `status.json`
+   says `finished`, with `exit_code` 0 and `pid: null`.
+2. After a clean turn that reports `blocked` or `needs-decision`, has no
+   report block, or has the unfilled template line, `status.json` says
+   `waiting`.
+3. A non-zero exit, a kill, or an empty or non-JSON result gives `stopped`,
+   whatever the report block says.
+4. While a turn runs, `status.json` says `running`; the state changes only
+   in the exit write.
+5. The run's `settings.json` has no `hooks` key, and a child's own hooks
+   still run on each turn, on `-p` and on `-p -r`.
+6. The report-block parser exists once, in `_runs_lib.py`.
 
 ### 004 — status, questions, and replies
 
@@ -888,6 +870,11 @@ push alert (decision 21). Build the reader so `011` can reuse it as is.
 
 Item 3 uses decision 17's state. Open question 5 no longer gates it.
 
+The reader can trust `state` (decision 22): the turn script sets `waiting`,
+`finished` or `stopped` in the same write as `exit_code` and `pid: null`. Only
+a turn script killed with SIGKILL leaves `running` with a dead PID, which is
+item 6's mismatch.
+
 ### 005 — end of run
 
 The child commits on its branch. The run is done when the branch is ready for
@@ -917,8 +904,8 @@ work on task X" and "hand over proposal Y" load in the same moments, one skill.
 
 Extend `tests/run-tests.sh` against the `git-workspace-test` fixture. Replace the
 background `claude -p` call, and the `claude -p -r` reply, with a stub. Assert on the command line the leader builds, the
-registered worktree, the run directory, and a `status.json` written by the hook
-script when run directly.
+registered worktree, the run directory, and the `status.json` the turn script
+writes for each kind of turn end (`003`).
 
 ### 012 — need: a lean `CLAUDE.md` in every workspace
 
@@ -1357,7 +1344,7 @@ depends on it.
 | `--bg` | Detached interactive session; prints its id. **Not used by work start** (decision 13): it needs per-folder trust |
 | `claude agents`, `attach`, `logs`, `stop` | List, join, read, and stop `--bg` sessions. `claude agents` lists a `-p` run only while it runs (`009`, 2.1.332); work start uses it as a live view (decision 14) |
 | `--resume <id>` | Re-enter a session. Must pass the same `--settings` again |
-| `--settings <file-or-json>` | Inject the `Stop` hook and `claudeMdExcludes` |
+| `--settings <file-or-json>` | Inject `claudeMdExcludes`. Hooks in it merge with the child's own (2.1.332); work start injects none (decision 22) |
 | `--add-dir <dir>` | Give the child access to the run directory. It takes many values (2.1.332), so put `--` before a positional prompt that follows it |
 | `--debug-file <path>` | Debug hook and MCP failures |
 | `-w` | Built-in worktree. Do not use: it bypasses `repos.yml` |
