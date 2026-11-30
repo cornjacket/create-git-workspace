@@ -48,26 +48,26 @@ and work start (this effort).
 _Rewritten wholesale by `/wrap` at the end of each session — state, not a log.
 Never append a new dated entry; overwrite._
 
-- **current task** — `003`, rebuilt 2026-11-29 under decision 22; not
-  closed. The owner dropped the `Stop` hook (open question 10). After a clean
-  exit, `run-turn.py` reads the `result` text in `turns/<n>.json` and applies
-  decision 17. `stop-hook.py`, `hook.log` and `hook_turn` / `hook_at` are
-  gone; `status.json` is schema 1 again. Suite `8v` covers the rule offline;
-  live section `11` passes with no hook.
-- **earlier** (2026-11-28) — `002` steps 1-5 (suite `8s`-`8u`), decision 20's
-  machine-local worktree list, and `001` (`8r`). `002`'s done-when 7 resume
-  half still waits on `004`.
-- **next concrete step** — `004`, then `011` on its reader (decision 21).
-  `004`: replies through `run-turn.py --resume`, `make runs`, and the status
-  display. Its reader can trust `state`: the turn script sets `waiting`,
-  `finished` or `stopped` in the same write as `exit_code` and `pid: null`.
-  `005` uses `remove-worktree.py` (decision 19). `25` phase 1 still feeds
-  `005`. Reading `keep` from `config.yml` waits on `dogfood` `32` open
-  question 3.
+- **current task** — `004`, built 2026-11-30; not closed. `make runs`,
+  `make run-status` and `make run-reply`, on one reader (`_runs_reader.py`).
+  Suite `8w` covers all six done-when items offline. Live section `11` now
+  sends turn 2 with `make run-reply`: done-when 2 and 4 pass, and so does
+  `002`'s done-when 7 resume half. Open question 12 is settled by the reply
+  refusal (decision 23).
+- **earlier** — `003` rebuilt 2026-11-29 under decision 22 (suite `8v`), not
+  closed. `002` steps 1-5 (suite `8s`-`8u`), decision 20's machine-local
+  worktree list, and `001` (`8r`), all 2026-11-28.
+- **next concrete step** — `011` on `004`'s reader (decision 21): call
+  `_runs_reader.read_runs()`, or read `make runs ARGS=--json`. It still needs
+  the owner's calls listed in `011`'s done-when. `005` uses
+  `remove-worktree.py` (decision 19). `25` phase 1 still feeds `005`. Reading
+  `keep` from `config.yml` waits on `dogfood` `32` open question 3.
 - **files mid-edit** — none.
 - **uncommitted / unpushed** — none uncommitted; not pushed.
-- **open questions** — see **Open questions**. Open question 10 is closed by
-  decision 22.
+- **open questions** — see **Open questions**. Open question 12 is closed by
+  decision 23. New, for the owner: how a stuck mismatch run (`running`, no
+  live process) is cleared. No verb does it; `004` built none, because its
+  reader must not rewrite `status.json`.
 
 ## Why
 
@@ -139,7 +139,8 @@ work-start worktree is that field made real.
 In build order.
 
 `009` is done (decision 14), and `001`-`004` were revised to match it on
-2026-11-28. `001` is done (2026-11-28). `002` and `003` are built; `004` is next, then `011` (decision 21). The three pulled-in
+2026-11-28. `001` is done (2026-11-28). `002`, `003` and `004` are built;
+`011` is next (decision 21). The three pulled-in
 tasks gate `002` (`12`, `32`) and `005` (`12`, `25`). Their
 canonical status lives in their own files, not here.
 
@@ -151,9 +152,9 @@ canonical status lives in their own files, not here.
 | `dogfood` [`25`](../dogfood/25-worktree-divergence-is-invisible-debt.md) | divergence measurement, phase 1 only | see `25` |
 | `dogfood` [`32`](../dogfood/32-child-sessions-skip-parent-instructions.md) | child sessions skip the instruction files above them: the lister, and the untracked settings for user-opened tabs | see `32` |
 | 001 | the run directory and its `status.json` schema — schema in `template/workspace/scripts/_runs_lib.py` | done |
-| 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — steps 1-5 built 2026-11-28 (suite `8s`-`8u`, live section `11`); worktrees moved to the machine-local list the same day (decision 20); done-when 7's resume half waits on `004` | in progress |
+| 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — steps 1-5 built 2026-11-28 (suite `8s`-`8u`, live section `11`); worktrees moved to the machine-local list the same day (decision 20); done-when 7's resume half passed 2026-11-30 through `004`'s reply verb | built, not closed |
 | 003 | the end-of-turn state, set by the turn script — decision 22 dropped the `Stop` hook built 2026-11-28; rebuilt in `run-turn.py` 2026-11-29 (suite `8v`, live section `11`); implements decision 17 | built, not closed |
-| 004 | status, questions, and replies: `status.json` as the record, `claude agents` as the live view | todo |
+| 004 | status, questions, and replies: `status.json` as the record, `claude agents` as the live view — built 2026-11-30 (suite `8w`, live section `11`); settles open question 12 (decision 23) | built, not closed |
 | 011 | need: a periodic, read-only status dashboard for the leader and its children — built right after `004`, on `004`'s reader (decision 21): a watch view and a push alert | todo |
 | 005 | end of run: branch for review, worktree removal after merge | todo |
 | 006 | the leader skill gains work start | todo |
@@ -721,7 +722,7 @@ Each file above the worktree held a marker phrase; the child's own
 | 4. `claude agents --json` lists `child:<repo>:<task>` with that ID while it runs | pass |
 | 5. gone from `claude agents --json --all` after exit; exit record kept | pass: `waiting`, exit 0, `turns/1.json`, `pid: null` |
 | 6. `kill` leaves `stopped` | pass offline (stub, section `8u`): exit 143 |
-| 7. marker-phrase test at launch | pass: the child reported only its own marker, not the wrapper's, a parent `CLAUDE.md`'s or a parent `.claude/CLAUDE.md`'s. The resume half is `004`'s |
+| 7. marker-phrase test at launch | pass: the child reported only its own marker, not the wrapper's, a parent `CLAUDE.md`'s or a parent `.claude/CLAUDE.md`'s. The resume half passed 2026-11-30, on a turn sent by `make run-reply` (`004`) |
 | 8. the leader's command returns before turn 1 ends | pass offline (stub held open by a gate file, section `8u`) |
 
 **Repeated after decision 20** (2.1.332, 2026-11-28, same set-up): every
@@ -874,6 +875,68 @@ The reader can trust `state` (decision 22): the turn script sets `waiting`,
 `finished` or `stopped` in the same write as `exit_code` and `pid: null`. Only
 a turn script killed with SIGKILL leaves `running` with a dead PID, which is
 item 6's mismatch.
+
+**Built 2026-11-30** (suite section `8w`; live section `11`, opt-in with
+`--live`):
+
+- **Reader:** `read_runs()` and `read_run(id)` in
+  [`template/workspace/scripts/_runs_reader.py`](../../../template/workspace/scripts/_runs_reader.py).
+  It names no `status.json` field: the accessors (`list_fields`, `turn_of`,
+  `pid_of`, `live_keys`, `updated_at_of`, `result_file_of`) are in
+  `_runs_lib.py`. It never writes. `011` calls it, or reads
+  `make runs ARGS=--json` (`reader_schema: 1`).
+  - It reads every run folder, exited runs too. An unreadable `status.json`
+    is one row with an `error`; it does not hide the other runs.
+  - Live view: `claude agents --json`. A run matches an entry on its session
+    ID. The name decides only for an entry with no session ID, because two
+    runs of one task on two days share a name.
+  - Running now: a matching entry, or a recorded PID that is a live process
+    whose command names `claude` (a guard against a reused PID).
+  - **Mismatch:** state `running`, and not running now. **Starting:** state
+    `running`, no PID, and written less than 30 s ago (`STARTING_GRACE`).
+    The launch and a reply write `running` before the turn script records
+    the PID, so a reader can catch that moment; it is not a mismatch.
+  - No `claude` on `PATH`: the reader still lists the records, says the
+    live view is unavailable and why, and still checks the recorded PID.
+- **Verbs:** `runs.py list|show [--json] [--no-live]` (`make runs
+  [ARGS=--json]`, `make run-status RUN=<id>`) and `run-reply.py <id> --file
+  F|-` (`make run-reply RUN=<id> FILE=<path>`).
+  - `make runs` columns: run ID, repo, task, title, state, turn, age since
+    `updated_at`, and the live PID (or `MISMATCH` / `starting`).
+  - `make run-status`: the whole record, the live view, the last turn's
+    `result` text for a `waiting` (the question) or `finished` run, and the
+    path of every turn file.
+- **The reply text is a file**, or stdin with `FILE=-`. A `make` variable
+  cannot carry multi-line text with quotes or `$` intact. The file is copied
+  byte for byte into `turns/<n+1>.prompt.md`.
+- **The reply** takes a per-run lock (`_runs_lib.run_locked`). Under it, it
+  checks, writes the prompt, writes `running` with turn `n+1` and
+  `pid: null`, and starts `run-turn.py --resume` detached. It returns at
+  once. It refuses, with a non-zero exit and nothing written or started, a
+  `running` run (a mismatch too), a gone worktree, a missing
+  `settings.json`, no `claude` on `PATH`, or an empty reply.
+- `spawn_turn` moved from `start-work.py` into `_runs_lib.py`, so the
+  launch and the reply start a turn the same way.
+
+| Done-when | Result |
+|---|---|
+| 1. lists every run, exited ones too | pass offline (`8w`): `finished` and `waiting` runs with no live entry are listed |
+| 2. a running run shows its live PID | pass offline (stub live view) and live (`make runs` during turn 2 showed the claude PID) |
+| 3. a `waiting` run shows the question | pass offline: `make run-status` prints the last turn's `result` text |
+| 4. a reply resumes the same session with the same `settings.json` | pass offline (stub argv: `-r <session_id>`, same `--settings`, same worktree) and live (2.1.332, 2026-11-30: the claude command line held `-p -r <session_id>` and `--settings <run>/settings.json`; turn 2's JSON `session_id` equalled `status.json`'s) |
+| 5. a reply to a `running` run exits non-zero and starts nothing | pass offline, for the first reply and for a second reply while turn 2 runs |
+| 6. `running` with a dead PID shows a mismatch | pass offline, with a dead PID and with an old record with no PID |
+
+The live run (2.1.332, 2026-11-30) also passed `002`'s done-when 7 resume
+half: after the `make run-reply` turn, the child again reported only its own
+marker. The test deleted the run's transcript and the two
+`~/.claude/projects/` folders of its temp path; the list of project folders
+was the same before and after.
+
+**Not built:** a verb to clear a mismatch. The reader never rewrites
+`status.json`, and the reply refuses a `running` record, so a mismatch run
+stays stuck until someone edits its record. Owner's call (see "Where I left
+off").
 
 ### 005 — end of run
 
@@ -1205,6 +1268,13 @@ Settled by the user on 2026-10-22 unless marked. One line each.
       The report-block parser moves into `_runs_lib.py`, unchanged.
     - The merge result stays in the CLI facts. It is still true, and useful
       to any later injected hook.
+23. **A reply never starts a turn on a run that is `running`** (2026-11-30;
+    the owner's brief for `004` settled open question 12 this way).
+    `make run-reply` takes a per-run lock, refuses a `running` record with a
+    non-zero exit, and writes `running` for turn `n+1` before it starts the
+    turn. So two turns never run on one session, even when two replies
+    arrive at once. A mismatch (`running` with no live process) is refused
+    too; no verb clears it yet.
 
 ## Open questions
 
@@ -1323,11 +1393,13 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
     **Answered** (`009`, 2.1.332): `-p --session-id <uuid>` works, and
     `--output-format json` reports the same `session_id`. **Moved to decision
     15** (2026-11-28).
-12. **What if a reply arrives while the session still runs?** Two `-p -r`
-    processes on one session at once, or a reply racing the first run, are
-    untested. The leader may need to serialize resumes per run. `004` now
-    refuses a reply while a turn runs, so the leader never starts two at once.
-    Still untested: what Claude Code does if two do run.
+12. ~~What if a reply arrives while the session still runs?~~ **Settled by
+    decision 23** (`004`, 2026-11-30): the reply refuses a `running` run,
+    under a per-run lock. Original question: two `-p -r` processes on one
+    session at once, or a reply racing the first run, are untested. The
+    leader may need to serialize resumes per run. What Claude Code does if
+    two do run stays untested; the refusal makes it unreachable through the
+    verbs.
 
 ### CLI facts
 

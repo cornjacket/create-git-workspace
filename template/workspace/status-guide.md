@@ -88,9 +88,12 @@ real interface and read better for anything with arguments.
 | `make kernel-check` | `inject-kernel.py --check` | report stale/missing kernels without writing. Repos with `inject_kernel: false` are not reported |
 | `make kernel-opt-out` | `inject-kernel.py --opt-out` | record `inject_kernel: false`, so the kernel is never injected into the repo (§7.1). `ARGS="<name>…"` |
 | `make kernel-opt-in` | `inject-kernel.py --opt-in` | clear the opt-out, then inject (§7.1). `ARGS="<name>…"` |
+| `make runs` | `runs.py list` | one line per work-start run: run ID, repo, task, title, state, turn, age, live PID (§3). `ARGS="--json"` for scripts. Read-only |
+| `make run-status` | `runs.py show` | one run's whole record, its question or result, and its turn files. `RUN=<id>`; `ARGS="--json"`. Read-only |
+| `make run-reply` | `run-reply.py` | send a reply as the run's next turn, in the background. `RUN=<id> FILE=<path>`, or `FILE=-` for stdin |
 | — | `sync.py` | report which repos are readable. Read-only; it never clones |
 | — | `daily.sh` | the scheduled REMOTE routine's entry point (§4) |
-| — | `lib.sh`, `_status_lib.py`, `_repos_edit.py` | shared helpers, not run directly |
+| — | `lib.sh`, `_status_lib.py`, `_repos_edit.py`, `_runs_lib.py`, `_runs_reader.py`, `_instructions_lib.py` | shared helpers, not run directly |
 
 **The pre-commit hook is per-clone.** Git does not track `.git/hooks/`, so a
 workspace cloned onto a second machine arrives without it — run `make hook`
@@ -188,6 +191,35 @@ so its comments and ordering survive.
   `run branch not pushed (note)`, in the parent's row and in every worktree
   row of that parent (they share branches), and does not exit non-zero for it.
   After `remove-worktree`, the kept branch is ordinary unpushed work again.
+- **Run status and replies** (`runs.py`, `run-reply.py`). The record is
+  each run's `status.json`. `claude agents --json` is a live view only: it
+  lists a run only while a turn runs. The reader matches an entry on the
+  run's session ID and adds "running now" and the PID.
+  - `make runs` lists every run folder, including runs whose turn has ended.
+    `ARGS="--json"` prints the same data for a script; `--no-live` skips
+    `claude agents`.
+  - `make run-status RUN=<id>` prints the whole record, the live PID, and the
+    paths of every turn file. For a `waiting` run it prints the last turn's
+    `result` text: the child's question. For a `finished` run it prints the
+    final result.
+  - `make run-reply RUN=<id> FILE=<reply.md>` writes the file as
+    `turns/<n+1>.prompt.md` and starts turn `n+1` in the background:
+    `run-turn.py --resume`, so `claude -p -r <session_id>` from the same
+    worktree with the same `settings.json`. It returns at once. Pass the
+    reply as a file, or `FILE=-` to read stdin. A make variable cannot carry
+    multi-line text with quotes or `$` safely.
+  - `make run-reply` **refuses** a `running` run, a run whose worktree is
+    gone, an empty reply, or no `claude` on `PATH`. It exits non-zero and
+    starts nothing. It checks and starts under a per-run lock, so two turns
+    never run on one session.
+  - **Mismatch.** A record that says `running` while no live `claude`
+    process matches (no `claude agents` entry, and the recorded PID is gone)
+    shows as `MISMATCH`. Only a turn script killed with `kill -9` leaves
+    this. No verb rewrites the record, and `make run-reply` refuses the run.
+    A `running` record with no PID yet, written in the last 30 s, shows as
+    `starting` instead: the turn script has not recorded the PID yet.
+  - With no `claude` on `PATH`, the verbs still read the records. They say
+    the live view is unavailable, and check the recorded PID instead.
 
 `repos.yml` entries also carry `priority`, which orders the "At a glance" table
 in `daily-plan-summary.md`, and `description` — one line of "what is this repo",

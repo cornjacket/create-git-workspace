@@ -1,6 +1,6 @@
 ---
 name: workspace-status
-description: Operate this git-workspace — the daily status run and its rollups, the remote /schedule routine and its sources list, the morning ff-only pull, the add/delete/mute repo verbs, and starting a background child on a task (start-work). Use whenever adding or removing a tracked repo, setting up or debugging the scheduled routine, running or interpreting summary.md / daily-plan-summary.md, or working out which file the generator owns.
+description: Operate this git-workspace — the daily status run and its rollups, the remote /schedule routine and its sources list, the morning ff-only pull, the add/delete/mute repo verbs, and starting a background child on a task (start-work), listing runs, reading a child's question, and replying (runs, run-status, run-reply). Use whenever adding or removing a tracked repo, setting up or debugging the scheduled routine, running or interpreting summary.md / daily-plan-summary.md, or working out which file the generator owns.
 ---
 
 # Workspace status subsystem
@@ -39,7 +39,9 @@ exactly one copy to keep correct.
   `.workspace/runs/<id>/status.json` (guide §3). The turn script sets
   `finished` only when the child's report block says `Status: done`;
   anything else after a clean turn is `waiting`, and a crash or a bad result
-  is `stopped`.
+  is `stopped`. `make runs` and `make run-status RUN=<id>` read those
+  records and never write them. `make run-reply RUN=<id> FILE=<path>` sends
+  the next turn and refuses a run that is still `running`.
 
 ## Orientation
 
@@ -50,6 +52,8 @@ make pull                              fast-forward onto the routine's output
 make add-repo|delete-repo|mute-repo ARGS="…"   membership
 make add-worktree|remove-worktree ARGS="…"   a short-lived worktree, one branch per run
 make start-work ARGS="<repo> <task> --title T --prompt-file F"   a background child in a new worktree
+make runs [ARGS=--json] | run-status RUN=<id>   every run, or one run and its question
+make run-reply RUN=<id> FILE=<path>|-   the next turn of a waiting run, in the background
 make routine-registered ARGS="…" | routine-check   phase two of registration
 make inject-kernel | kernel-check      the child commit kernel
 make kernel-opt-out|kernel-opt-in ARGS="<name>"   skip the kernel, or stop skipping
