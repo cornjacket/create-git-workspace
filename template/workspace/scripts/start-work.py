@@ -61,24 +61,6 @@ def find_worktree(rid):
     return next((w for w in R.read_worktrees() if w["run"] == rid), None)
 
 
-def spawn_turn(rid, rdir, turn=1):
-    """Start `run-turn.py` for `turn`, detached; return its PID.
-
-    `start_new_session` puts it in a new session and process group, like
-    `setsid`: the end of the caller's shell, its SIGHUP, or a kill of the
-    caller's process group does not reach it. Its own output goes to the
-    turn's stderr file, ahead of claude's."""
-    err = open(rdir / R.stderr_file(turn), "a")
-    try:
-        proc = subprocess.Popen(
-            [sys.executable, str(SCRIPTS / "run-turn.py"), "--run", rid, "--turn", str(turn)],
-            cwd=str(rdir), stdin=subprocess.DEVNULL, stdout=err, stderr=err,
-            start_new_session=True, close_fds=True)
-    finally:
-        err.close()
-    return proc.pid
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -153,7 +135,7 @@ def main(argv=None):
 
     # --- 5. turn 1, in the background ---
     try:
-        driver = spawn_turn(rid, rdir)
+        driver = R.spawn_turn(rid, rdir, 1)
     except OSError as e:
         R.turn_exited(rdir, 1, 127, False)
         sys.exit(f"start-work: cannot start the turn script: {e}. The run is stopped.")

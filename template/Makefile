@@ -9,7 +9,7 @@ SCRIPTS := .workspace/scripts
 
 .PHONY: help guide status bootstrap guard hook hook-check readme readme-check replan \
         new-work run run-dry aggregate pull add-repo delete-repo mute-repo \
-        add-worktree remove-worktree start-work \
+        add-worktree remove-worktree start-work runs run-status run-reply \
         routine-registered routine-check routine-flags inject-kernel kernel-check \
         kernel-opt-out kernel-opt-in
 
@@ -86,6 +86,20 @@ remove-worktree: ## remove a work-start worktree + its local entry, keeping the 
 # Returns at once; the run's record is .workspace/runs/<id>/status.json.
 start-work: ## start a background child on a task in a new worktree   ARGS="<repo> <task> --title T --prompt-file F"
 	@python3 $(SCRIPTS)/start-work.py $(ARGS)
+
+# Run status and replies (dispatch 004). Read-only except run-reply. The reply
+# text is a FILE (or FILE=- for stdin), never a make variable: multi-line text
+# with quotes or `$` does not survive make and the shell intact.
+runs: ## list every work-start run: state, turn, age, live PID   ARGS="[--json] [--no-live]"
+	@python3 $(SCRIPTS)/runs.py list $(ARGS)
+
+run-status: ## show one run: its record, its question or result, its turn files   RUN=<id> [ARGS="--json"]
+	@test -n "$(RUN)" || { echo "usage: make run-status RUN=<run-id>" >&2; exit 2; }
+	@python3 $(SCRIPTS)/runs.py show "$(RUN)" $(ARGS)
+
+run-reply: ## send a reply as the run's next turn, in the background   RUN=<id> FILE=<path>|-
+	@test -n "$(RUN)" -a -n "$(FILE)" || { echo "usage: make run-reply RUN=<run-id> FILE=<reply-file> (FILE=- reads stdin)" >&2; exit 2; }
+	@python3 $(SCRIPTS)/run-reply.py "$(RUN)" --file "$(FILE)"
 
 # Phase two of registration: the repo is in the routine's `sources`.
 #

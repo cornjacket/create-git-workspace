@@ -268,6 +268,48 @@ def state_of(status):
     return validate(status)["state"]
 
 
+# ---------------------------------------------------------------------------
+# Read accessors for the status verbs (`004`: runs.py, run-reply.py) and the
+# dashboard that reuses them (`011`). They name the fields so the readers do
+# not.
+# ---------------------------------------------------------------------------
+# The record fields `make runs` shows per run, in column order. `state`,
+# `turn` and the age (from `updated_at`) are among them or derived below.
+LIST_FIELDS = ("repo", "task", "title", "state", "turn")
+
+
+def list_fields(status):
+    """{field: value} for LIST_FIELDS, from a valid record."""
+    validate(status)
+    return {n: status[n] for n in LIST_FIELDS}
+
+
+def turn_of(status):
+    """The number of the current or last turn."""
+    return validate(status)["turn"]
+
+
+def pid_of(status):
+    """The PID of the live turn's `claude` process, or None."""
+    return validate(status)["pid"]
+
+
+def live_keys(status):
+    """(name, session_id): what matches a run to a `claude agents` entry."""
+    validate(status)
+    return status["name"], status["session_id"]
+
+
+def updated_at_of(status):
+    """`updated_at` as an aware datetime."""
+    return datetime.fromisoformat(validate(status)["updated_at"])
+
+
+def result_file_of(status):
+    """`turns/<n>.json` of the last exited turn, or None while one runs."""
+    return validate(status)["result_file"]
+
+
 # The report block's `Status:` values (plan decision 17).
 REPORT_DONE, REPORT_BLOCKED, REPORT_NEEDS_DECISION = "done", "blocked", "needs-decision"
 REPORT_STATUSES = (REPORT_DONE, REPORT_BLOCKED, REPORT_NEEDS_DECISION)
@@ -366,6 +408,49 @@ def turn_exited(rdir, turn, exit_code, json_ok, text=None):
                   result_file=result_file(turn))
     write_status(rdir, status)
     return status
+
+
+def spawn_turn(rid, rdir, turn, resume=False):
+    """Start `run-turn.py` for `turn` of run `rid`, detached; return its PID.
+
+    The launch (turn 1) and a reply (turn n+1, `resume=True`) both start a
+    turn this way. `start_new_session` puts the turn script in a new session
+    and process group, like `setsid`: the end of the caller's shell, its
+    SIGHUP, or a kill of the caller's process group does not reach it. Its
+    own output goes to the turn's stderr file, ahead of claude's."""
+    import subprocess
+    import sys
+    argv = [sys.executable, str(Path(__file__).resolve().parent / "run-turn.py"),
+            "--run", rid, "--turn", str(int(turn))]
+    if resume:
+        argv.append("--resume")
+    (Path(rdir) / TURNS_DIR).mkdir(parents=True, exist_ok=True)
+    err = open(Path(rdir) / stderr_file(turn), "a")
+    try:
+        proc = subprocess.Popen(argv, cwd=str(rdir), stdin=subprocess.DEVNULL,
+                                stdout=err, stderr=err,
+                                start_new_session=True, close_fds=True)
+    finally:
+        err.close()
+    return proc.pid
+
+
+_RUN_LOCK = ".run.lock"
+
+
+@contextlib.contextmanager
+def run_locked(rdir):
+    """Hold an exclusive lock on one run for a check-then-start.
+
+    A reply reads the state, refuses `running`, writes `running` and starts
+    the turn under this lock, so two replies at once cannot both start a turn
+    on the one session (open question 12)."""
+    with open(Path(rdir) / _RUN_LOCK, "a") as fh:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
 def read_status(rdir):

@@ -1,0 +1,239 @@
+"""The run reader: every run's record, plus the live view (`dispatch` 004).
+
+    read_runs()          every run directory under .workspace/runs/, as views
+    read_run(rid)        one run, with the last turn's result text and files
+
+`make runs`, `make run-status` and `make run-reply` use it, and `011` (the
+watch view and the `launchd` push alert, decision 21) reuses it as is: one
+reader, so the views cannot disagree.
+
+TWO SOURCES, ONE RECORD (decision 14):
+
+  * The record is each run's `status.json`, read through `_runs_lib.py`. Runs
+    whose process has exited are listed too. This module names no
+    status.json field; `_runs_lib` does.
+  * The live view is `claude agents --json`. A run matches an entry on its
+    session ID, or on its `child:<repo>:<task>` name when the entry has no
+    session ID. It adds "running now" and the PID. No field of the record
+    comes only from it.
+
+THE READER NEVER WRITES. It does not rewrite `status.json`, even when the
+record and the live view disagree. It reports the disagreement instead:
+
+  * MISMATCH: the record says `running`, but no live entry matches and the
+    record's PID is not a live `claude` process. Only a turn script killed
+    with SIGKILL (or a crashed machine) leaves this (decision 22).
+  * STARTING: the record says `running` with no PID yet, and it was written
+    less than STARTING_GRACE seconds ago. The launch and a reply write
+    `running` just before the turn script starts and records the PID, so a
+    reader can catch that moment. It is not a mismatch.
+
+NO `claude` ON PATH. The reader still works from the files. The live view is
+marked unavailable, with the reason, and no run is called a mismatch on the
+live view's evidence alone: the PID check still applies.
+
+Stdlib only, like `_runs_lib.py`.
+"""
+import json
+import os
+import shutil
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+import _runs_lib as R
+
+READER_SCHEMA = 1        # the shape of `to_json` output; bump on a breaking change
+STARTING_GRACE = 30      # seconds a `running` record may have no PID yet
+AGENTS_TIMEOUT = 15      # seconds to wait for `claude agents --json`
+
+
+# ---------------------------------------------------------------------------
+# The live view
+# ---------------------------------------------------------------------------
+def live_view(timeout=AGENTS_TIMEOUT):
+    """(entries, error) from `claude agents --json`.
+
+    `entries` is a list of dicts, or None when the view is unavailable;
+    `error` then says why. Never raises."""
+    if shutil.which("claude") is None:
+        return None, "`claude` is not on PATH"
+    try:
+        r = subprocess.run(["claude", "agents", "--json"], capture_output=True,
+                           text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, f"`claude agents --json` did not run: {e}"
+    if r.returncode != 0:
+        why = (r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1]
+        return None, f"`claude agents --json` failed: {why}"
+    try:
+        data = json.loads(r.stdout)
+    except ValueError:
+        return None, "`claude agents --json` printed no JSON"
+    if not isinstance(data, list):
+        return None, "`claude agents --json` did not print a list"
+    return [e for e in data if isinstance(e, dict)], None
+
+
+def match_live(status, entries):
+    """The `claude agents` entry for this run, or None.
+
+    The session ID decides. The name only decides for an entry with no
+    session ID: two runs of one task on two days share a name."""
+    if not entries:
+        return None
+    name, session_id = R.live_keys(status)
+    for e in entries:
+        if e.get("sessionId") == session_id:
+            return e
+    for e in entries:
+        if not e.get("sessionId") and e.get("name") == name:
+            return e
+    return None
+
+
+def pid_is_claude(pid):
+    """True if `pid` is a live process whose command names `claude`.
+
+    The command check guards against a reused PID after a SIGKILL."""
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    try:
+        cmd = subprocess.run(["ps", "-p", str(pid), "-o", "command="],
+                             capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return True  # no ps: the process exists, trust it
+    return "claude" in cmd
+
+
+# ---------------------------------------------------------------------------
+# One run
+# ---------------------------------------------------------------------------
+def _age_seconds(status, now):
+    return max(0, int((now - R.updated_at_of(status)).total_seconds()))
+
+
+def format_age(seconds):
+    """A short age: `45s`, `12m`, `3h`, `2d`."""
+    if seconds is None:
+        return "-"
+    for unit, size in (("d", 86400), ("h", 3600), ("m", 60)):
+        if seconds >= size:
+            return f"{seconds // size}{unit}"
+    return f"{seconds}s"
+
+
+def view_run(rdir, entries, live_error=None, now=None):
+    """The view of one run directory: a dict (see `to_json` for the keys).
+
+    Never raises for a bad run: an unreadable record is reported in `error`
+    with `status: None`, so one broken run does not hide the others."""
+    rdir = Path(rdir)
+    now = now or datetime.now(timezone.utc)
+    v = {"id": rdir.name, "dir": str(rdir), "status": None, "error": None,
+         "age_seconds": None, "live": None, "running_now": False,
+         "mismatch": False, "starting": False, "note": None}
+    try:
+        status = R.read_status(rdir)
+    except FileNotFoundError:
+        v["error"] = f"no {R.STATUS_FILE}"
+        return v
+    except (R.RunStatusError, OSError, ValueError) as e:
+        v["error"] = str(e)
+        return v
+    v["status"] = status
+    v["age_seconds"] = _age_seconds(status, now)
+
+    entry = match_live(status, entries)
+    pid = R.pid_of(status)
+    if entry is not None:
+        v["live"] = {"source": "claude agents", "pid": entry.get("pid"),
+                     "status": entry.get("status")}
+    elif pid is not None and pid_is_claude(pid):
+        v["live"] = {"source": "pid", "pid": pid, "status": None}
+    v["running_now"] = v["live"] is not None
+
+    if R.state_of(status) == R.RUNNING and not v["running_now"]:
+        if pid is None and v["age_seconds"] < STARTING_GRACE:
+            v["starting"] = True
+            v["note"] = "starting: the turn script has not recorded a PID yet"
+        else:
+            v["mismatch"] = True
+            v["note"] = ("mismatch: status.json says running, but no live "
+                         "claude process matches" +
+                         (f" (PID {pid} is gone)" if pid is not None else
+                          " (no PID recorded)"))
+            if live_error:
+                v["note"] += "; live view unavailable"
+    return v
+
+
+def run_ids(runs_dir=None):
+    """Every run directory's name, oldest first (names start with the date)."""
+    d = Path(runs_dir or R.RUNS_DIR)
+    if not d.is_dir():
+        return []
+    return sorted(p.name for p in d.iterdir()
+                  if p.is_dir() and not p.name.startswith("."))
+
+
+def read_runs(runs_dir=None, live=True, now=None):
+    """Every run, with the live view. The reader behind `make runs` and `011`.
+
+    Returns {"live_view": {"available", "error"}, "runs": [view, ...]}.
+    `live=False` skips `claude agents` (the PID check still runs)."""
+    entries, error = live_view() if live else (None, "not asked for")
+    now = now or datetime.now(timezone.utc)
+    runs = [view_run(R.run_dir(rid, runs_dir), entries, error, now)
+            for rid in run_ids(runs_dir)]
+    return {"live_view": {"available": entries is not None, "error": error},
+            "runs": runs}
+
+
+def turn_files(rdir, status):
+    """[(turn, kind, path)] for every turn file that exists, by turn."""
+    out = []
+    for n in range(1, R.turn_of(status) + 1):
+        for kind, rel in (("prompt", R.prompt_file(n)), ("result", R.result_file(n)),
+                          ("stderr", R.stderr_file(n))):
+            p = Path(rdir) / rel
+            if p.exists():
+                out.append((n, kind, str(p)))
+    return out
+
+
+def read_run(rid, runs_dir=None, live=True, now=None):
+    """One run's view, plus `result_text` and `turn_files`.
+
+    `result_text` is the last exited turn's `result` string (the child's
+    final message, which holds its question when the run is `waiting`), or
+    None. Raises RunStatusError for a bad run ID or a missing directory."""
+    rdir = R.run_dir(rid, runs_dir)
+    if not rdir.is_dir():
+        raise R.RunStatusError(f"no run {rid!r} (no directory {rdir})")
+    entries, error = live_view() if live else (None, "not asked for")
+    v = view_run(rdir, entries, error, now)
+    v["live_view"] = {"available": entries is not None, "error": error}
+    v["result_text"], v["turn_files"] = None, []
+    if v["status"] is not None:
+        rf = R.result_file_of(v["status"])
+        if rf:
+            v["result_text"] = R.read_result(rdir / rf)[1]
+        v["turn_files"] = [{"turn": n, "kind": k, "path": p}
+                           for n, k, p in turn_files(rdir, v["status"])]
+    return v
+
+
+def to_json(data):
+    """The `--json` form of `read_runs` or `read_run` output.
+
+    Each run is {id, dir, status (the whole record, or null), error,
+    age_seconds, live {source, pid, status} or null, running_now, mismatch,
+    starting, note}; `read_run` adds result_text and turn_files."""
+    return json.dumps(dict(data, reader_schema=READER_SCHEMA), indent=2) + "\n"

@@ -60,6 +60,7 @@ EXPECTED_TRACKED="\
 .workspace/scripts/_instructions_lib.py
 .workspace/scripts/_repos_edit.py
 .workspace/scripts/_runs_lib.py
+.workspace/scripts/_runs_reader.py
 .workspace/scripts/_status_lib.py
 .workspace/scripts/add-repo.py
 .workspace/scripts/add-worktree.py
@@ -80,8 +81,10 @@ EXPECTED_TRACKED="\
 .workspace/scripts/replan.sh
 .workspace/scripts/routine-registered.py
 .workspace/scripts/routine-sync.py
+.workspace/scripts/run-reply.py
 .workspace/scripts/run-turn.py
 .workspace/scripts/run.py
+.workspace/scripts/runs.py
 .workspace/scripts/start-work.py
 .workspace/scripts/status.py
 .workspace/scripts/sync.py
@@ -3149,6 +3152,287 @@ Later note.
 }
 
 # ---------------------------------------------------------------------------
+# 8w. Run status, questions and replies (dispatch 004)
+#
+# The reader (_runs_reader.py) lists every run directory from its status.json
+# and adds the live view from `claude agents --json`. runs.py prints it
+# (`make runs`, `make run-status`); run-reply.py sends a reply as the next
+# turn (`make run-reply`). `claude` is a STUB: `claude agents --json` prints
+# the file STUB_AGENTS names; a turn logs its argv, waits while STUB_GATE is
+# absent, and prints STUB_REPLY as its JSON result.
+# ---------------------------------------------------------------------------
+write_dispatch_stub() { # write_dispatch_stub <dir>
+  mkdir -p "$1"
+  cat > "$1/claude" <<'PY'
+#!/usr/bin/env python3
+# Stub claude for the status and reply tests: no network, no tokens.
+import json, os, sys, time
+args = sys.argv[1:]
+if args[:1] == ["agents"]:
+    src = os.environ.get("STUB_AGENTS")
+    print(open(src).read() if src and os.path.exists(src) else "[]")
+    sys.exit(0)
+log = os.environ.get("STUB_LOG")
+if log:
+    with open(log, "a") as f:
+        f.write(json.dumps({"argv": args, "cwd": os.getcwd()}) + "\n")
+gate = os.environ.get("STUB_GATE")
+while gate and not os.path.exists(gate):
+    time.sleep(0.05)
+sid = next(args[args.index(f) + 1] for f in ("--session-id", "-r") if f in args)
+print(json.dumps({"type": "result", "is_error": False, "session_id": sid,
+                  "result": os.environ.get("STUB_REPLY", "stub reply")}))
+sys.exit(0)
+PY
+  chmod +x "$1/claude"
+}
+
+test_run_status_and_reply() {
+  section "8w. Run status, questions and replies (dispatch 004)"
+  local ws; ws=$(new_ws ws-runs)
+  local S="$ws/.workspace/scripts" runs="$ws/.workspace/runs"
+  local stub="$SANDBOX/runs-stub-bin"; write_dispatch_stub "$stub"
+  local log="$SANDBOX/runs-stub.log" gate="$SANDBOX/runs-stub.gate"
+  local agents="$SANDBOX/runs-agents.json"
+  rm -f "$log" "$gate"; printf '[]\n' > "$agents"
+  local nobin="$SANDBOX/runs-no-claude-bin"; mkdir -p "$nobin"
+  ln -sf "$(python3 -c 'import sys; print(sys.executable)')" "$nobin/python3"
+  local out rc
+
+  # An empty workspace: no runs yet, and no runs folder.
+  out=$(cd "$ws" && PATH="$stub:$PATH" make runs 2>&1); rc=$?
+  assert_eq "make runs with no runs exits 0" "0" "$rc"
+  assert_grep "...and says so" '^no runs in ' <(printf '%s\n' "$out")
+
+  # mkrun <id> <task> — a run record with its own worktree folder and
+  # settings.json; prints the session ID.
+  mkrun() {
+    local id=$1 task=$2 wt="$SANDBOX/runs-wt-$2"
+    mkdir -p "$wt" "$runs/$id/turns"
+    python3 "$S/parent-instructions.py" run-settings --run "$id" --start "$wt" >/dev/null 2>&1
+    python3 - "$S" "$runs/$id" "$task" "$wt" <<'PY'
+import sys, uuid; sys.path.insert(0, sys.argv[1]); import _runs_lib as R
+sid = str(uuid.uuid4())
+R.write_status(sys.argv[2], R.new_status(repo="kid", task=sys.argv[3],
+    title=f"Task {sys.argv[3]} with a title", worktree=sys.argv[4],
+    branch=f"work/{sys.argv[3]}", session_id=sid))
+print(sid)
+PY
+  }
+  # turn1 <id> <reply> [env...] — run turn 1 in the foreground with the stub.
+  turn1() {
+    local id=$1 reply=$2; shift 2
+    printf 'go\n' > "$runs/$id/turns/1.prompt.md"
+    (cd / && env PATH="$stub:$PATH" STUB_REPLY="$reply" "$@" \
+       python3 "$S/run-turn.py" --run "$id" --turn 1 >/dev/null 2>&1)
+  }
+  local question='I need a decision.
+
+Should the reset link expire after 1 hour or 24 hours?
+
+### Child report
+- **Status:** needs-decision'
+
+  # A: finished.  B: waiting, with a question.  C: running, live.
+  # D: running with a dead PID (mismatch).  E: running, no PID, old (mismatch).
+  # F: an unreadable record.
+  local A=2026-11-01-kid-a B=2026-11-02-kid-b C=2026-11-03-kid-c
+  local D=2026-11-04-kid-d E=2026-11-05-kid-e F=2026-11-06-kid-f
+  local sidA sidB sidC sidD sidE
+  sidA=$(mkrun $A a); turn1 $A "$(printf 'Done.\n\n### Child report\n- **Status:** done')"
+  sidB=$(mkrun $B b); turn1 $B "$question"
+  sidC=$(mkrun $C c)
+  printf 'go\n' > "$runs/$C/turns/1.prompt.md"
+  (cd / && PATH="$stub:$PATH" STUB_GATE="$gate" STUB_LOG="$log" \
+     python3 "$S/run-turn.py" --run "$C" --turn 1 >/dev/null 2>&1 &)
+  wait_for 10 run_has_pid "$runs/$C"
+  local pidC; pidC=$(run_field "$runs/$C" pid)
+  sidD=$(mkrun $D d)
+  local dead; dead=$(python3 -c 'import os; print(os.getpid())')
+  python3 - "$S" "$runs/$D" "$dead" <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R
+R.turn_started(sys.argv[2], 1, int(sys.argv[3]))
+PY
+  sidE=$(mkrun $E e)
+  python3 - "$runs/$E/status.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["updated_at"] = "2026-11-05T00:00:00+00:00"
+open(sys.argv[1], "w").write(json.dumps(d))
+PY
+  mkdir -p "$runs/$F"; printf '{"schema": 1}\n' > "$runs/$F/status.json"
+  assert_eq "fixture: A finished, B waiting, C running" "finished waiting running" \
+    "$(echo $(run_field "$runs/$A" state) $(run_field "$runs/$B" state) $(run_field "$runs/$C" state))"
+
+  # The live view: C under its session ID with PID 4242. A second entry has
+  # B's name but another session (the same task on another day): no match.
+  printf '[{"name": "child:kid:c", "sessionId": "%s", "pid": 4242, "status": "busy"},
+           {"name": "child:kid:b", "sessionId": "00000000-0000-4000-8000-000000000000", "pid": 999, "status": "busy"}]\n' \
+    "$sidC" > "$agents"
+
+  local hashes; hashes=$(cat "$runs"/*/status.json | file_hash /dev/stdin)
+  out=$(cd "$ws" && PATH="$stub:$PATH" STUB_AGENTS="$agents" make runs 2>&1); rc=$?
+  printf '%s\n' "$out" | sed 's/^/      /'
+  assert_eq "make runs exits 0" "0" "$rc"
+  assert_grep "it names the live view as the source" '^live view: claude agents --json$' <(printf '%s\n' "$out")
+  assert_grep "it lists the columns" '^RUN +REPO +TASK +TITLE +STATE +TURN +AGE +PID$' <(printf '%s\n' "$out")
+  assert_grep "an exited finished run is listed (done-when 1)" "^$A +kid +a +Task a with a title +finished +1 +[0-9]+[smhd] +-$" <(printf '%s\n' "$out")
+  assert_grep "an exited waiting run is listed, with no PID from another day's run" "^$B +kid +b .* waiting +1 +[0-9]+[smhd] +-$" <(printf '%s\n' "$out")
+  assert_grep "a running run shows its PID from the live view (done-when 2)" "^$C +kid +c .* running +1 +[0-9]+[smhd] +4242$" <(printf '%s\n' "$out")
+  assert_grep "a running run with a dead PID is a mismatch (done-when 6)" "^$D .* running +1 .* MISMATCH$" <(printf '%s\n' "$out")
+  assert_grep "...with the reason" "^$D: mismatch: .*PID $dead is gone" <(printf '%s\n' "$out")
+  assert_grep "an old running run with no PID is a mismatch too" "^$E .* running .* MISMATCH$" <(printf '%s\n' "$out")
+  assert_grep "the old run's age is in days" "^$E .* running +1 +[0-9]+d " <(printf '%s\n' "$out")
+  assert_grep "an unreadable record is listed, not fatal" "^$F +- +- +\(unreadable" <(printf '%s\n' "$out")
+  assert_eq "the reader rewrites no status.json" "$hashes" "$(cat "$runs"/*/status.json | file_hash /dev/stdin)"
+
+  # --json: the reader's output for 011.
+  out=$(cd "$ws" && PATH="$stub:$PATH" STUB_AGENTS="$agents" make runs ARGS="--json" 2>&1); rc=$?
+  assert_eq "make runs ARGS=--json exits 0" "0" "$rc"
+  assert_eq "--json: one entry per run, with state, live PID, mismatch and the whole record" \
+"reader 1 live True None
+$A finished None False False a
+$B waiting None False False b
+$C running 4242 True False c
+$D running None False True d
+$E running None False True e
+$F None None False False None" \
+    "$(printf '%s' "$out" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print("reader", d["reader_schema"], "live", d["live_view"]["available"], d["live_view"]["error"])
+for r in d["runs"]:
+    s = r["status"] or {}
+    print(r["id"], s.get("state"), (r["live"] or {}).get("pid"), r["running_now"], r["mismatch"], s.get("task"))' 2>&1)"
+  assert_eq "--json: the record is the whole status.json, and the age is a number" "True True True" \
+    "$(printf '%s' "$out" | python3 -c '
+import json, sys
+sys.path.insert(0, sys.argv[1]); import _runs_lib as R
+r = json.load(sys.stdin)["runs"][0]
+print(sorted(r["status"]) == sorted(R.FIELD_NAMES), isinstance(r["age_seconds"], int), r["error"] is None)' "$S" 2>&1)"
+
+  # No claude on PATH: the records still list, the live view is unavailable,
+  # and the PID check still finds C's live stub process.
+  out=$(cd "$ws" && PATH="$nobin:/usr/bin:/bin" make runs 2>&1); rc=$?
+  assert_eq "with no claude on PATH, make runs still exits 0" "0" "$rc"
+  assert_grep "...says the live view is unavailable, and why" '^live view: unavailable \(`claude` is not on PATH\)' <(printf '%s\n' "$out")
+  assert_grep "...still lists the exited runs" "^$A .* finished " <(printf '%s\n' "$out")
+  assert_grep "...and shows C's PID from the record, checked live" "^$C .* running +1 +[0-9]+[smhd] +$pidC$" <(printf '%s\n' "$out")
+  assert_grep "...and D is still a mismatch" "^$D .* MISMATCH$" <(printf '%s\n' "$out")
+  out=$(cd "$ws" && PATH="$nobin:/usr/bin:/bin" make runs ARGS="--json" 2>&1)
+  assert_eq "...and --json says available: false, with C live from its PID" "False pid" \
+    "$(printf '%s' "$out" | python3 -c '
+import json, sys
+d = json.load(sys.stdin); c = [r for r in d["runs"] if r["id"] == sys.argv[1]][0]
+print(d["live_view"]["available"], c["live"]["source"])' "$C" 2>&1)"
+
+  # make run-status: the record, the question, the turn files (done-when 3).
+  out=$(cd "$ws" && PATH="$stub:$PATH" STUB_AGENTS="$agents" make run-status RUN=$B 2>&1); rc=$?
+  printf '%s\n' "$out" | sed 's/^/      /'
+  assert_eq "make run-status exits 0" "0" "$rc"
+  assert_grep "it prints the whole record" "^  session_id +$sidB$" <(printf '%s\n' "$out")
+  assert_grep "...every field" '^  result_file +turns/1\.json$' <(printf '%s\n' "$out")
+  assert_grep "a waiting run shows the last turn's question text (done-when 3)" \
+    '^Should the reset link expire after 1 hour or 24 hours\?$' <(printf '%s\n' "$out")
+  assert_grep "...labelled as the question" '^question \(the last turn.s result\), turns/1\.json:$' <(printf '%s\n' "$out")
+  assert_grep "it lists the turn files with their paths" "^ +1 +result +$runs/$B/turns/1\.json$" <(printf '%s\n' "$out")
+  assert_grep "...the prompt too" "^ +1 +prompt +$runs/$B/turns/1\.prompt\.md$" <(printf '%s\n' "$out")
+  assert_grep "...and how to reply" "make run-reply RUN=$B FILE=" <(printf '%s\n' "$out")
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-status RUN=$A 2>&1)
+  assert_grep "a finished run shows its result text" '^Done\.$' <(printf '%s\n' "$out")
+  out=$(cd "$ws" && PATH="$stub:$PATH" STUB_AGENTS="$agents" make run-status RUN=$D 2>&1)
+  assert_grep "a mismatch run says so" '^running now: no\. MISMATCH: ' <(printf '%s\n' "$out")
+  out=$(cd "$ws" && PATH="$stub:$PATH" STUB_AGENTS="$agents" make run-status RUN=$C ARGS=--json 2>&1)
+  assert_eq "run-status --json: the live PID, and no result text while it runs" "4242 None" \
+    "$(printf '%s' "$out" | python3 -c 'import json, sys; d = json.load(sys.stdin); print(d["live"]["pid"], d["result_text"])' 2>&1)"
+  assert_fails "make run-status refuses an unknown run" sh -c "cd '$ws' && make run-status RUN=2026-01-01-kid-zz"
+  assert_fails "make run-status refuses no RUN" sh -c "cd '$ws' && make run-status"
+
+  # --- run-reply refusals: non-zero, nothing written or started ---
+  local reply="$SANDBOX/runs-reply.md"
+  printf 'Use 1 hour.\nIt is "safer" — and costs $0.\n' > "$reply"
+  : > "$log"
+  refused_unchanged() { # refused_unchanged <label> <run-id> [env...]
+    local label=$1 id=$2; shift 2
+    local h0 n0 r
+    h0=$(file_hash "$runs/$id/status.json"); n0=$(ls "$runs/$id/turns" | wc -l)
+    out=$(cd "$ws" && env PATH="$stub:$PATH" STUB_LOG="$log" "$@" make run-reply RUN=$id FILE="$reply" 2>&1); r=$?
+    if [ "$r" -ne 0 ]; then ok "$label: exits non-zero"; else bad "$label: exits non-zero" "$out"; fi
+    assert_eq "...and changes nothing in the run" "$h0 $n0" \
+      "$(file_hash "$runs/$id/status.json") $(ls "$runs/$id/turns" | wc -l)"
+  }
+  refused_unchanged "run-reply on a running run (done-when 5)" $C
+  assert_grep "...and says why" 'refused: run .* is running' <(printf '%s\n' "$out")
+  refused_unchanged "run-reply on a mismatch run (still running in the record)" $D
+  mv "$SANDBOX/runs-wt-a" "$SANDBOX/runs-wt-a.gone"
+  refused_unchanged "run-reply when the worktree is gone" $A
+  assert_grep "...and says why" 'worktree .* is gone' <(printf '%s\n' "$out")
+  mv "$SANDBOX/runs-wt-a.gone" "$SANDBOX/runs-wt-a"
+  refused_unchanged "run-reply with no claude on PATH" $B PATH="$nobin:/usr/bin:/bin"
+  : > "$SANDBOX/runs-empty.md"
+  assert_fails "run-reply refuses an empty reply" \
+    sh -c "cd '$ws' && PATH='$stub:$PATH' make run-reply RUN=$B FILE='$SANDBOX/runs-empty.md'"
+  assert_fails "run-reply refuses a missing FILE" sh -c "cd '$ws' && make run-reply RUN=$B"
+  assert_fails "run-reply refuses an unknown run" \
+    sh -c "cd '$ws' && PATH='$stub:$PATH' make run-reply RUN=2026-01-01-kid-zz FILE='$reply'"
+  assert_eq "...no refused reply started a claude turn" "0" "$(wc -l < "$log" | tr -d ' ')"
+  assert_no_file "...or wrote turn 2's prompt" "$runs/$B/turns/2.prompt.md"
+
+  # --- a reply: turn 2, resumed, in the background (done-when 4, offline) ---
+  local t0 t1
+  t0=$(python3 -c 'import time; print(time.time())')
+  out=$(cd "$ws" && PATH="$stub:$PATH" STUB_LOG="$log" STUB_GATE="$gate" STUB_REPLY="$(printf 'Ok.\n\n### Child report\n- **Status:** done')" \
+        make run-reply RUN=$B FILE="$reply" 2>&1); rc=$?
+  t1=$(python3 -c 'import time; print(time.time())')
+  printf '%s\n' "$out" | sed 's/^/      /'
+  assert_eq "make run-reply exits 0" "0" "$rc"
+  if python3 -c 'import sys; sys.exit(0 if float(sys.argv[2]) - float(sys.argv[1]) < 10 else 1)' "$t0" "$t1"; then
+    ok "...and returns at once, while turn 2 is held open"
+  else bad "...and returns at once, while turn 2 is held open" "took $t0 -> $t1"; fi
+  assert_eq "the record says running, turn 2, at once" "running 2" \
+    "$(echo $(run_field "$runs/$B" state) $(run_field "$runs/$B" turn))"
+  if cmp -s "$reply" "$runs/$B/turns/2.prompt.md"; then ok "turns/2.prompt.md is the reply, byte for byte (quotes, \$)"
+  else bad "turns/2.prompt.md is the reply, byte for byte" "$(cat "$runs/$B/turns/2.prompt.md")"; fi
+  if wait_for 10 run_has_pid "$runs/$B"; then ok "the turn script records turn 2's PID"
+  else bad "the turn script records turn 2's PID" "pid: $(run_field "$runs/$B" pid)"; fi
+  local rdp wtp; rdp=$(cd "$runs/$B" && pwd -P); wtp=$(cd "$SANDBOX/runs-wt-b" && pwd -P)
+  assert_eq "turn 2 resumes the session with the same settings.json, from the worktree" \
+    "-p -r $sidB -n child:kid:b --permission-mode auto --output-format json --settings $rdp/settings.json --add-dir $rdp
+$wtp" \
+    "$(python3 -c '
+import json, sys
+e = json.loads(open(sys.argv[1]).readline())
+print(" ".join(e["argv"][:e["argv"].index("--")])); print(e["cwd"])' "$log" 2>&1)"
+
+  # A second reply while turn 2 runs is refused (open question 12).
+  local h0; h0=$(file_hash "$runs/$B/status.json")
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-reply RUN=$B FILE="$reply" 2>&1); rc=$?
+  if [ "$rc" -ne 0 ]; then ok "a second reply while turn 2 runs exits non-zero (open question 12)"
+  else bad "a second reply while turn 2 runs exits non-zero (open question 12)" "$out"; fi
+  assert_no_file "...and writes no turn 3 prompt" "$runs/$B/turns/3.prompt.md"
+  assert_eq "...and leaves the record as it was" "$h0" "$(file_hash "$runs/$B/status.json")"
+
+  touch "$gate"
+  wait_for 10 run_not_running "$runs/$B"
+  assert_eq "turn 2 ends: finished on a done report, exit 0, pid null" "finished 2 0 None" \
+    "$(echo $(run_field "$runs/$B" state) $(run_field "$runs/$B" turn) $(run_field "$runs/$B" exit_code) $(run_field "$runs/$B" pid))"
+  assert_eq "turn 2's JSON session_id equals status.json's (done-when 4)" "$sidB" \
+    "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["session_id"])' "$runs/$B/turns/2.json" 2>&1)"
+  assert_file "turn 1's result is kept" "$runs/$B/turns/1.json"
+
+  # FILE=- reads the reply from stdin.
+  printf 'Next: add a test.\n' | (cd "$ws" && PATH="$stub:$PATH" make run-reply RUN=$A FILE=- >/dev/null 2>&1); rc=$?
+  assert_eq "make run-reply FILE=- reads stdin and exits 0" "0" "$rc"
+  assert_eq "...writing it as turn 2's prompt" "Next: add a test." "$(cat "$runs/$A/turns/2.prompt.md" 2>&1)"
+  wait_for 10 run_not_running "$runs/$A"
+  assert_eq "...and runs turn 2" "2 0" "$(echo $(run_field "$runs/$A" turn) $(run_field "$runs/$A" exit_code))"
+
+  rm -f "$gate"
+  wait_for 10 run_not_running "$runs/$C"  # C's held turn ended with the gate
+  assert_empty "the status verbs leave no temporary file" "$(find "$runs" -name '.*.tmp')"
+  assert_empty "...and the wrapper's git status is clean" "$(git -C "$ws" status --porcelain)"
+}
+
+# ---------------------------------------------------------------------------
 # 9. Push round-trip against a LOCAL bare remote (no network)
 # ---------------------------------------------------------------------------
 test_local_remote() {
@@ -3475,6 +3759,7 @@ main() {
   test_worktree_verbs
   test_start_work
   test_turn_end_state
+  test_run_status_and_reply
   test_local_remote
   test_github_remote
   test_live_start_work
