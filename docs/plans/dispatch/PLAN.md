@@ -1502,6 +1502,30 @@ Settled by the user on 2026-10-22 unless marked. One line each.
       At most one on-main run per repo is open at a time. Decisions 18-20
       (the short-lived worktree, its naming, its local list) now apply to
       branch-mode runs only.
+    *Amended by decision 27 on 2026-11-30: branch mode is the default again;
+    on-main mode is the opt-in, with `--main`.*
+27. **Work start uses a branch in its own worktree by default; `--main`
+    opts in to on-main mode for tiny edits** (owner, 2026-11-30;
+    workflow-10). Amends decision 26.
+    - **Why a branch:**
+      - `main` only ever receives reviewed work, merged when the owner is
+        ready.
+      - An unwanted run costs a deleted branch, not a revert.
+      - It is the standard practice.
+      - A later "push the branch for online review" flow needs it.
+    - **Why a worktree, not a branch switched in the main checkout:** the
+      main checkout must stay on `main`. The morning `pull.sh` (ff-only),
+      `make status`, the leader's reads, the owner's editor, and
+      `run-merge`'s fast-forward all assume it. A worktree also lets two
+      runs share a repo.
+    - **Effect:** `make start-work` with no flag makes a `work/<task>`
+      branch in its own worktree. `--main` gives on-main mode, with every
+      refusal and the launch lock from `013` unchanged. `--base` is refused
+      with `--main`. `--branch` stays as an accepted no-op alias, so a
+      caller that still passes it keeps working.
+    - **Possible later path, not built:** `run-merge` may gain "push the
+      branch for online review" as an alternative to the local
+      fast-forward.
 
 ## Open questions
 
