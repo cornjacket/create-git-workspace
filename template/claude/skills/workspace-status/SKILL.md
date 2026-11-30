@@ -36,10 +36,10 @@ exactly one copy to keep correct.
   and `make start-work` list them in `.workspace/runs/worktrees.json`, not in
   `repos.yml`, and change no tracked wrapper file: there is nothing to commit.
   `make status` and `guard.sh` still see them. A run's record is
-  `.workspace/runs/<id>/status.json` (guide §3). Its `Stop` hook sets
+  `.workspace/runs/<id>/status.json` (guide §3). The turn script sets
   `finished` only when the child's report block says `Status: done`;
-  anything else after a clean turn is `waiting`. Problems go to
-  `<run>/hook.log`.
+  anything else after a clean turn is `waiting`, and a crash or a bad result
+  is `stopped`.
 
 ## Orientation
 

@@ -159,8 +159,8 @@ so its comments and ordering survive.
      `<repo>-work-<task>`, listed with the run's ID.
   2. The run directory `.workspace/runs/<date>-<repo>-<task>/`, with the prompt
      as `turns/1.prompt.md`. It is machine-local and ignored by the wrapper.
-  3. `settings.json`: the parent instruction files as `claudeMdExcludes`, and
-     the run's `Stop` hook (`stop-hook.py`).
+  3. `settings.json`: the parent instruction files as `claudeMdExcludes`. It
+     holds no hooks, so the child's own hooks run as usual.
   4. A new session ID in `status.json`, before turn 1 starts.
   5. `run-turn.py` for turn 1, detached, so it outlives your shell.
 
@@ -169,26 +169,20 @@ so its comments and ordering survive.
   --add-dir <run>` from the worktree, with stdout in `turns/<n>.json` and
   stderr in `turns/<n>.stderr`. It records the turn in `status.json`: `running`
   and the PID at the start; the exit code, the result file and `pid: null` at
-  the exit. A non-zero exit, or an empty or non-JSON result, gives `stopped`.
-  A clean exit gives `waiting`: read the result. `kill <pid>` gives `stopped`.
+  the exit. The state at the exit:
 
-  **The `Stop` hook** (`stop-hook.py`) runs at the end of each turn, before
-  `claude` exits. It is added through `--settings`, and Claude Code adds it to
-  the child repo's own hooks; it disables none of them. It reads the
-  `Status:` line of the child's report block in the turn's last message:
-
-  | Report block | State |
+  | Turn exit | State |
   |---|---|
-  | `Status: done` | `finished` |
-  | `Status: blocked` or `needs-decision` | `waiting` |
-  | none, or another value | `waiting` |
+  | non-zero (a crash, `kill <pid>`), or an empty or non-JSON result | `stopped` |
+  | clean, report block `Status: done` | `finished` |
+  | clean, `Status: blocked` or `needs-decision` | `waiting` |
+  | clean, no report block, or another value | `waiting` |
 
-  It also writes `hook_turn` and `hook_at`, the turn it marked and when. The
-  turn script keeps that state on a clean exit, and still sets `stopped` on a
-  non-zero exit or a missing result. The hook always exits 0, so it never
-  stops the child from ending its turn. Problems go to `<run>/hook.log`.
-  The state leaves `running` a moment before the process exits: a turn is
-  over when `exit_code` is set and `pid` is `null`.
+  The report block is read from the `result` text in `turns/<n>.json`, the
+  child's last message: the last heading that holds "report", then its first
+  `Status:` line. The turn script is the only writer of this state; there is
+  no `Stop` hook. It writes the state and the exit record together, after
+  the process exits, so `waiting` or `finished` always means the turn is over.
 
   While a run is open, its branch has no upstream. `make status` shows that as
   `run branch not pushed (note)`, in the parent's row and in every worktree

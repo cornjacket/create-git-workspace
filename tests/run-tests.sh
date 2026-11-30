@@ -84,7 +84,6 @@ EXPECTED_TRACKED="\
 .workspace/scripts/run.py
 .workspace/scripts/start-work.py
 .workspace/scripts/status.py
-.workspace/scripts/stop-hook.py
 .workspace/scripts/sync.py
 .workspace/status-guide.md
 .workspace/templates/commit-kernel.md
@@ -2375,20 +2374,20 @@ PY
   got=$(printf '%s' "$out" | python3 -c 'import json,sys; print(" ".join(sorted(json.load(sys.stdin))))' 2>&1)
   # The field list from the plan's 001 table, typed out here on purpose: the
   # test checks the code against the plan, not the code against itself.
-  want="branch exit_code hook_at hook_turn name pid repo result_file schema session_id started_at state task title turn updated_at worktree"
+  want="branch exit_code name pid repo result_file schema session_id started_at state task title turn updated_at worktree"
   assert_eq "read-back has every schema field and no other" "$want" "$got"
   got=$(printf '%s' "$out" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 print(d["schema"], d["state"], d["turn"], d["pid"], d["exit_code"], d["result_file"], d["name"])' 2>&1)
   assert_eq "read-back holds the exit record" \
-    "2 stopped 1 None 1 turns/1.json child:childrepo:31" "$got"
+    "1 stopped 1 None 1 turns/1.json child:childrepo:31" "$got"
   assert_empty "an atomic write leaves no temporary file" \
     "$(find "$rd" -maxdepth 1 -name '.status.*' 2>/dev/null)"
 
   # The reader refuses a record that does not match the schema.
   local bad_rd="$SANDBOX/runs-bad"; mkdir -p "$bad_rd"
-  echo '{"schema":2,"state":"running"}' > "$bad_rd/status.json"
+  echo '{"schema":1,"state":"running"}' > "$bad_rd/status.json"
   assert_fails "read_status refuses a record with missing fields" \
     python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; R.read_status(sys.argv[2])' \
     "$ws/.workspace/scripts" "$bad_rd"
@@ -2415,13 +2414,11 @@ s["state"] = "done"; R.write_status(sys.argv[2], s)' \
   assert_empty "...and nothing is modified or untracked" "$(git -C "$ws" status --porcelain)"
 
   # 4. The schema lives in one place: only _runs_lib.py names its fields, and
-  #    the plan cites that file. The Stop hook reads its own INPUT's
-  #    `session_id` key (`hook_input.get(...)`): that is Claude Code's field,
-  #    not status.json's, so lines naming `hook_input` are not counted.
+  #    the plan cites that file.
   local others
-  others=$(grep -H -E '"(result_file|exit_code|session_id|hook_turn|hook_at)"' \
+  others=$(grep -H -E '"(result_file|exit_code|session_id)"' \
       "$GEN_ROOT"/template/workspace/scripts/* 2>/dev/null \
-    | grep -v '^[^:]*/_runs_lib\.py:' | grep -v 'hook_input' | cut -d: -f1 | sort -u)
+    | grep -v '^[^:]*/_runs_lib\.py:' | cut -d: -f1 | sort -u)
   assert_empty "no other script restates the status.json fields" "$others"
   if grep -q '_runs_lib\.py' "$GEN_ROOT/docs/plans/dispatch/PLAN.md" "$GEN_ROOT/DESIGN.md" 2>/dev/null; then
     ok "the plan (or DESIGN.md) cites the schema's one home"
@@ -2537,17 +2534,9 @@ import json, sys
 d = json.load(open(sys.argv[1]))
 print(" ".join(sorted(d)))
 print("\n".join(d["claudeMdExcludes"]))' "$rd/settings.json" 2>&1)
-  assert_eq "settings.json holds claudeMdExcludes, equal to the list, and hooks (dispatch 003)" \
-    "claudeMdExcludes hooks
+  assert_eq "settings.json holds claudeMdExcludes only, equal to the list (no hooks key; decision 22)" \
+    "claudeMdExcludes
 $listed" "$got"
-  local rdp; rdp=$(cd "$rd" && pwd -P)
-  assert_eq "...hooks holds one Stop hook: stop-hook.py by absolute path, with the run directory" \
-    "Stop 1 python3 $(cd "$S" && pwd -P)/stop-hook.py --run-dir $rdp" \
-    "$(python3 -c '
-import json, sys
-h = json.load(open(sys.argv[1]))["hooks"]
-cmds = [c for g in h["Stop"] for c in g["hooks"]]
-print(" ".join(sorted(h)), len(cmds), cmds[0]["command"])' "$rd/settings.json" 2>&1)"
   assert_no_file "...and writes no status.json (that record is the launch's)" "$rd/status.json"
   assert_empty "...and leaves no temporary file" "$(find "$rd" -maxdepth 1 -name '.settings.*')"
   assert_empty "...and the run directory stays out of the wrapper index" \
@@ -2901,11 +2890,9 @@ import json, sys
 d = json.load(open(sys.argv[1]))
 print(" ".join(sorted(d)))
 print("\n".join(d["claudeMdExcludes"]))' "$rd/settings.json" 2>&1)
-  assert_eq "settings.json holds claudeMdExcludes, equal to the worktree's lister output, and hooks" \
-    "claudeMdExcludes hooks
+  assert_eq "settings.json holds claudeMdExcludes only, equal to the worktree's lister output (no hooks; decision 22)" \
+    "claudeMdExcludes
 $listed" "$got"
-  assert_grep "...and the Stop hook names this run's directory (dispatch 003)" \
-    "stop-hook\.py --run-dir $(cd "$rd" && pwd -P)\"" "$rd/settings.json"
   assert_grep "...which names the wrapper's CLAUDE.md" "^$(cd "$ws" && pwd -P)/CLAUDE\.md\$" \
     <(printf '%s\n' "$listed")
 
@@ -2976,14 +2963,15 @@ $(cat "$brief")" "$got"
   assert_eq "a clean exit with a non-JSON result gives stopped" "stopped 0" \
     "$(echo $(run_field "$r" state) $(run_field "$r" exit_code))"
 
-  # A state the Stop hook (003) set during the turn survives a clean exit.
+  # While a turn runs, the state stays running: no writer sets waiting or
+  # finished before the exit record (decision 22).
   r=$(start_run 45 STUB_GATE="$gate"); wait_for 10 run_has_pid "$r"
-  python3 -c '
-import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R
-s = R.read_status(sys.argv[2]); s["state"] = R.FINISHED; R.write_status(sys.argv[2], s)' "$S" "$r"
-  touch "$gate"; wait_for 10 run_exited "$r"
-  assert_eq "a clean exit keeps a finished state the hook already wrote" "finished 0" \
+  sleep 0.3
+  assert_eq "while the turn runs: running, no exit code" "running None" \
     "$(echo $(run_field "$r" state) $(run_field "$r" exit_code))"
+  touch "$gate"; wait_for 10 run_exited "$r"
+  assert_eq "...and the state changes in the exit write" "waiting 0 None" \
+    "$(echo $(run_field "$r" state) $(run_field "$r" exit_code) $(run_field "$r" pid))"
   rm -f "$gate"
 
   # --- the kill case (done-when 6) ---
@@ -3045,195 +3033,119 @@ s = R.read_status(sys.argv[2]); s["state"] = R.FINISHED; R.write_status(sys.argv
 }
 
 # ---------------------------------------------------------------------------
-# 8v. The run's Stop hook (dispatch 003, decision 17)
+# 8v. The end-of-turn state, set by the turn script (dispatch 003, decisions
+#     16, 17, 22)
 #
-# stop-hook.py reads Claude Code's Stop hook input on stdin, marks the turn end
-# (hook_turn, hook_at) and sets waiting or finished from the report block. It
-# must exit 0 and print nothing, whatever the input. The second half runs real
-# turns through run-turn.py with a stub claude that runs the Stop hooks of its
-# --settings file the way Claude Code does, before it exits.
+# After a clean exit, run-turn.py reads the `result` text of turns/<n>.json
+# and applies decision 17: `Status: done` gives finished; anything else gives
+# waiting. A non-zero exit or a bad result file gives stopped. There is no
+# Stop hook: the stub claude prints the reply it is given as its JSON result,
+# and logs the settings.json each turn passed.
 # ---------------------------------------------------------------------------
-write_hook_stub() { # write_hook_stub <dir>
+write_reply_stub() { # write_reply_stub <dir>
   mkdir -p "$1"
   cat > "$1/claude" <<'PY'
 #!/usr/bin/env python3
-# Stub claude: runs the --settings Stop hooks, then prints a JSON result.
-import json, os, subprocess, sys
+# Stub claude: prints STUB_REPLY as the JSON result, or a bad result file.
+import json, os, sys
 args = sys.argv[1:]
 sid = next(args[args.index(f) + 1] for f in ("--session-id", "-r") if f in args)
-settings = json.load(open(args[args.index("--settings") + 1]))
+with open(os.environ["STUB_SETTINGS_LOG"], "a") as f:
+    f.write(json.dumps(json.load(open(args[args.index("--settings") + 1]))) + "\n")
+out = os.environ.get("STUB_OUT", "json")
 reply = os.environ.get("STUB_REPLY", "stub reply")
-inp = json.dumps({"session_id": sid, "transcript_path": "/nonexistent.jsonl",
-                  "cwd": os.getcwd(), "hook_event_name": "Stop",
-                  "stop_hook_active": False, "last_assistant_message": reply})
-for group in settings.get("hooks", {}).get("Stop", []):
-    for h in group["hooks"]:
-        r = subprocess.run(h["command"], shell=True, input=inp, text=True,
-                           capture_output=True)
-        with open(os.environ["STUB_HOOK_LOG"], "a") as f:
-            f.write(json.dumps({"rc": r.returncode, "stdout": r.stdout}) + "\n")
-print(json.dumps({"type": "result", "is_error": False, "session_id": sid, "result": reply}))
+if out == "json":
+    print(json.dumps({"type": "result", "is_error": False, "session_id": sid, "result": reply}))
+elif out == "noresult":
+    print(json.dumps({"type": "result", "is_error": False, "session_id": sid}))
+elif out == "garbage":
+    print("not json {")
 sys.exit(int(os.environ.get("STUB_EXIT", "0")))
 PY
   chmod +x "$1/claude"
 }
 
-test_stop_hook() {
-  section "8v. The run's Stop hook (dispatch 003)"
-  local ws; ws=$(new_ws ws-hook)
-  local S="$ws/.workspace/scripts" H="$ws/.workspace/scripts/stop-hook.py"
-  local runs="$ws/.workspace/runs" wt="$SANDBOX/hook-wt"
+test_turn_end_state() {
+  section "8v. The end-of-turn state, set by the turn script (dispatch 003)"
+  local ws; ws=$(new_ws ws-turnend)
+  local S="$ws/.workspace/scripts"
+  local runs="$ws/.workspace/runs" wt="$SANDBOX/turnend-wt"
   mkdir -p "$wt"
   local sid="7d1c2b9e-4a3f-4c6e-8b2d-1e0f9a8c7b6d"
+  local stub="$SANDBOX/turnend-stub-bin" slog="$SANDBOX/turnend-settings.log"
+  write_reply_stub "$stub"; : > "$slog"
 
-  # new_run <id> [pid] — a run record with a live turn (pid set) or none.
-  new_run() {
-    rm -rf "${runs:?}/$1"
-    python3 - "$S" "$runs/$1" "$sid" "$wt" "${2:-4242}" <<'PY'
+  assert_no_file "stop-hook.py is not emitted (decision 22)" "$S/stop-hook.py"
+
+  local id="2026-11-29-kid-1"
+  python3 - "$S" "$runs/$id" "$sid" "$wt" <<'PY'
 import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R
-pid = None if sys.argv[5] == "none" else int(sys.argv[5])
 R.write_status(sys.argv[2], R.new_status(repo="kid", task="1", title="t",
-    worktree=sys.argv[4], branch="work/1", session_id=sys.argv[3], pid=pid))
+    worktree=sys.argv[4], branch="work/1", session_id=sys.argv[3]))
 PY
+  mkdir -p "$runs/$id/turns"
+  python3 "$S/parent-instructions.py" run-settings --run "$id" --start "$wt" >/dev/null 2>&1
+  assert_eq "the run's settings.json has no hooks key" "False" \
+    "$(python3 -c 'import json, sys; print("hooks" in json.load(open(sys.argv[1])))' "$runs/$id/settings.json" 2>&1)"
+
+  # turn_run <reply> [env...] — the next turn of the run, in the foreground.
+  local n=0
+  turn_run() {
+    local reply=$1; shift
+    n=$((n + 1))
+    printf 'go\n' > "$runs/$id/turns/$n.prompt.md"
+    local resume=""; [ "$n" -gt 1 ] && resume="--resume"
+    (cd / && env PATH="$stub:$PATH" STUB_SETTINGS_LOG="$slog" STUB_REPLY="$reply" "$@" \
+       python3 "$S/run-turn.py" --run "$id" --turn "$n" $resume >/dev/null 2>&1)
   }
-  # hook_in <message> [session] — a Stop hook input, as 2.1.332 sends it.
-  hook_in() {
-    python3 -c 'import json, sys; print(json.dumps({"session_id": sys.argv[2],
-      "transcript_path": "/nonexistent.jsonl", "hook_event_name": "Stop",
-      "stop_hook_active": False, "last_assistant_message": sys.argv[1]}))' "$1" "${2:-$sid}"
-  }
-  # fire <run> <stdin> — run the hook; prints "<rc> <stdout bytes>".
-  fire() {
-    local o rc
-    o=$(printf '%s' "$2" | python3 "$H" --run-dir "$runs/$1" 2>/dev/null); rc=$?
-    echo "$rc ${#o}"
-  }
+  # fields — state, exit code, turn, pid.
+  fields() { echo $(run_field "$runs/$id" state) $(run_field "$runs/$id" exit_code) \
+                  $(run_field "$runs/$id" turn) $(run_field "$runs/$id" pid); }
   local report='Built it.
 
 ### Child report
 - **Status:** %s
 - **Repo / task:** kid / 1'
-  local r="hook-r" got
 
-  # --- decision 17, direct runs with sample input (done-when 3, 4) ---
-  new_run "$r"
-  got=$(fire "$r" "$(hook_in "$(printf "$report" done)")")
-  assert_eq "a done report: the hook exits 0 and prints nothing" "0 0" "$got"
-  assert_eq "...and sets finished, with the turn-end mark (done-when 3, 4)" "finished 1" \
-    "$(echo $(run_field "$runs/$r" state) $(run_field "$runs/$r" hook_turn))"
-  assert_eq "...hook_at is the write's updated_at (done-when 2)" \
-    "$(run_field "$runs/$r" updated_at)" "$(run_field "$runs/$r" hook_at)"
-  assert_succeeds "...and the record is valid" python3 -c \
-    'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; R.read_status(sys.argv[2])' "$S" "$runs/$r"
-  assert_no_file "...and logs no problem" "$runs/$r/hook.log"
-
-  local word
-  for word in blocked needs-decision; do
-    new_run "$r"
-    fire "$r" "$(hook_in "$(printf "$report" "$word")")" >/dev/null
-    assert_eq "a $word report sets waiting, with the mark" "waiting 1" \
-      "$(echo $(run_field "$runs/$r" state) $(run_field "$runs/$r" hook_turn))"
-  done
-  new_run "$r"; fire "$r" "$(hook_in 'All done, no block here.')" >/dev/null
-  assert_eq "no report block sets waiting, with the mark" "waiting 1" \
-    "$(echo $(run_field "$runs/$r" state) $(run_field "$runs/$r" hook_turn))"
-  new_run "$r"; fire "$r" "$(hook_in "$(printf "$report" 'done | blocked | needs-decision')")" >/dev/null
-  assert_eq "the unfilled template line is not a status: waiting" "waiting" "$(run_field "$runs/$r" state)"
-  new_run "$r"; fire "$r" "$(hook_in "$(printf "$report" '`done`')")" >/dev/null
-  assert_eq "a status in backticks still reads as done" "finished" "$(run_field "$runs/$r" state)"
-  new_run "$r"
-  fire "$r" "$(hook_in "$(printf "$report" done)
+  turn_run "$(printf "$report" done)"
+  assert_eq "a done report: finished, exit 0, pid null" "finished 0 1 None" "$(fields)"
+  assert_succeeds "...and the record is valid, schema 1" python3 -c \
+    'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; assert R.read_status(sys.argv[2])["schema"] == 1' \
+    "$S" "$runs/$id"
+  turn_run "$(printf "$report" blocked)"
+  assert_eq "a blocked report on a resumed turn: waiting" "waiting 0 2 None" "$(fields)"
+  turn_run "$(printf "$report" needs-decision)"
+  assert_eq "a needs-decision report: waiting" "waiting 0 3 None" "$(fields)"
+  turn_run "$(printf "$report" done)"
+  assert_eq "a later done report moves waiting to finished" "finished 0 4 None" "$(fields)"
+  turn_run "All done, no block here."
+  assert_eq "no report block: waiting" "waiting 0 5 None" "$(fields)"
+  turn_run "$(printf "$report" 'done | blocked | needs-decision')"
+  assert_eq "the unfilled template line is not a status: waiting" "waiting 0 6 None" "$(fields)"
+  turn_run "$(printf "$report" '`done`')"
+  assert_eq "a status in backticks still reads as done" "finished 0 7 None" "$(fields)"
+  turn_run "$(printf "$report" done)
 
 Later note.
 ### Child report
-- **Status:** blocked")" >/dev/null
-  assert_eq "the last report block wins" "waiting" "$(run_field "$runs/$r" state)"
+- **Status:** blocked"
+  assert_eq "the last report block wins" "waiting 0 8 None" "$(fields)"
+  turn_run "$(printf "$report" done)" STUB_OUT=noresult
+  assert_eq "a JSON result with no result text: waiting, as no block" "waiting 0 9 None" "$(fields)"
 
-  # No last_assistant_message: the hook reads the transcript instead.
-  local tr="$SANDBOX/hook-transcript.jsonl"
-  python3 - "$tr" "$(printf "$report" done)" <<'PY'
-import json, sys
-with open(sys.argv[1], "w") as f:
-    f.write(json.dumps({"type": "user", "message": {"content": "go"}}) + "\n")
-    f.write(json.dumps({"type": "assistant", "message": {"content": [
-        {"type": "text", "text": sys.argv[2]}]}}) + "\n")
-    f.write(json.dumps({"type": "assistant", "message": {"content": [
-        {"type": "tool_use", "name": "x"}]}}) + "\n")
-PY
-  new_run "$r"
-  fire "$r" "$(python3 -c 'import json, sys; print(json.dumps({"session_id": sys.argv[1], "transcript_path": sys.argv[2]}))' "$sid" "$tr")" >/dev/null
-  assert_eq "with no last_assistant_message, the transcript's last text gives the state" \
-    "finished" "$(run_field "$runs/$r" state)"
+  # Bad result files and bad exits give stopped, whatever the report says
+  # (decision 16).
+  turn_run "$(printf "$report" done)" STUB_OUT=garbage
+  assert_eq "a non-JSON result file: stopped" "stopped 0 10 None" "$(fields)"
+  turn_run "$(printf "$report" done)" STUB_OUT=empty
+  assert_eq "an empty result file: stopped" "stopped 0 11 None" "$(fields)"
+  turn_run "$(printf "$report" done)" STUB_EXIT=1
+  assert_eq "a done report with a non-zero exit: stopped" "stopped 1 12 None" "$(fields)"
 
-  # --- bad input: exit 0, print nothing, change nothing, log it ---
-  local before label input
-  for label in "not JSON" "empty" "a JSON list" "no session_id"; do
-    case "$label" in
-      "not JSON")      input='garbage{' ;;
-      "empty")         input='' ;;
-      "a JSON list")   input='[1, 2]' ;;
-      "no session_id") input='{"last_assistant_message": "x"}' ;;
-    esac
-    new_run "$r"; before=$(file_hash "$runs/$r/status.json")
-    got=$(fire "$r" "$input")
-    assert_eq "bad input ($label): exit 0, nothing printed" "0 0" "$got"
-    assert_eq "...status.json unchanged" "$before" "$(file_hash "$runs/$r/status.json")"
-    assert_grep "...and the problem is in hook.log" 'stop-hook: ' "$runs/$r/hook.log"
-  done
-  new_run "$r"; before=$(file_hash "$runs/$r/status.json")
-  fire "$r" "$(hook_in "$(printf "$report" done)" "00000000-0000-4000-8000-000000000000")" >/dev/null
-  assert_eq "another session's input changes nothing" "$before" "$(file_hash "$runs/$r/status.json")"
-  assert_grep "...and is logged" "is not this run's session" "$runs/$r/hook.log"
-  new_run "$r" none; before=$(file_hash "$runs/$r/status.json")
-  fire "$r" "$(hook_in "$(printf "$report" done)")" >/dev/null
-  assert_eq "with no live turn (pid null) the hook changes nothing" "$before" "$(file_hash "$runs/$r/status.json")"
-  assert_grep "...and logs why" 'no live turn' "$runs/$r/hook.log"
-  new_run "$r"; echo '{"schema": 2}' > "$runs/$r/status.json"
-  got=$(fire "$r" "$(hook_in "$(printf "$report" done)")")
-  assert_eq "a bad status.json: exit 0, nothing printed" "0 0" "$got"
-  assert_grep "...and the problem is logged" 'cannot write status.json' "$runs/$r/hook.log"
-  got=$(printf '{}' | python3 "$H" >/dev/null 2>&1; echo $?)
-  assert_eq "no --run-dir: still exit 0" "0" "$got"
-  got=$(printf '{}' | python3 "$H" --run-dir "$SANDBOX/no-such-run" >/dev/null 2>&1; echo $?)
-  assert_eq "a missing run directory: still exit 0" "0" "$got"
-  assert_empty "...and no temporary file is left in the run" "$(find "$runs/$r" -name '.*.tmp')"
-
-  # --- real turns through run-turn.py; the stub runs the Stop hook ---
-  local stub="$SANDBOX/hook-stub-bin" hlog="$SANDBOX/hook-stub.log"
-  write_hook_stub "$stub"; : > "$hlog"
-  # turn_run <id> <turn> <reply> [env...] — one turn of run <id>, foreground.
-  turn_run() {
-    local id=$1 n=$2 reply=$3; shift 3
-    printf 'go\n' > "$runs/$id/turns/$n.prompt.md"
-    local resume=""; [ "$n" -gt 1 ] && resume="--resume"
-    (cd / && env PATH="$stub:$PATH" STUB_HOOK_LOG="$hlog" STUB_REPLY="$reply" "$@" \
-       python3 "$S/run-turn.py" --run "$id" --turn "$n" $resume >/dev/null 2>&1)
-  }
-  local id="2026-11-28-kid-1"
-  new_run "$id" none; mkdir -p "$runs/$id/turns"
-  python3 "$S/parent-instructions.py" run-settings --run "$id" --start "$wt" >/dev/null 2>&1
-  turn_run "$id" 1 "$(printf "$report" done)"
-  assert_eq "turn 1 ends on done: the turn script keeps the hook's finished, exit 0" \
-    "finished 0 1 1 None" \
-    "$(echo $(run_field "$runs/$id" state) $(run_field "$runs/$id" exit_code) $(run_field "$runs/$id" turn) $(run_field "$runs/$id" hook_turn) $(run_field "$runs/$id" pid))"
-  assert_eq "...the hook ran from settings.json, exit 0, empty stdout" '{"rc": 0, "stdout": ""}' \
-    "$(tail -1 "$hlog")"
-  local at1; at1=$(run_field "$runs/$id" hook_at)
-  sleep 1
-  turn_run "$id" 2 "$(printf "$report" needs-decision)"
-  assert_eq "a resumed turn 2 on a question: waiting, marked as turn 2 (done-when 2, 3)" \
-    "waiting 0 2 2" \
-    "$(echo $(run_field "$runs/$id" state) $(run_field "$runs/$id" exit_code) $(run_field "$runs/$id" turn) $(run_field "$runs/$id" hook_turn))"
-  if [ "$(run_field "$runs/$id" hook_at)" \> "$at1" ]; then ok "...with a later hook_at than turn 1's"
-  else bad "...with a later hook_at than turn 1's" "$at1 -> $(run_field "$runs/$id" hook_at)"; fi
-  turn_run "$id" 3 "$(printf "$report" done)" STUB_EXIT=1
-  assert_eq "a turn that reports done but exits non-zero is still stopped" \
-    "stopped 1 3" \
-    "$(echo $(run_field "$runs/$id" state) $(run_field "$runs/$id" exit_code) $(run_field "$runs/$id" hook_turn))"
-  turn_run "$id" 4 "no block at all"
-  assert_eq "a clean turn with no report block: waiting" "waiting 4" \
-    "$(echo $(run_field "$runs/$id" state) $(run_field "$runs/$id" hook_turn))"
-  assert_no_file "...and no turn logged a problem" "$runs/$id/hook.log"
+  assert_eq "all 12 turns passed the run's settings.json" "12" "$(wc -l < "$slog" | tr -d ' ')"
+  assert_eq "...and none of them had a hooks key" "0" "$(grep -c '"hooks"' "$slog" | tr -d ' ')"
+  assert_no_file "no hook.log is written" "$runs/$id/hook.log"
+  assert_empty "no temporary file is left in the run" "$(find "$runs/$id" -name '.*.tmp')"
 }
 
 # ---------------------------------------------------------------------------
@@ -3381,10 +3293,11 @@ test_github_remote() {
 # file above the worktree holds a marker phrase the child must not see; the
 # child's own CLAUDE.md holds one it must see.
 #
-# 003: the child repo has its own Stop hook, which appends a line to a marker
-# file. Turn 1 ends on a needs-decision report; turn 2, resumed through
-# run-turn.py (004 has no reply verb yet), ends on a done report. Checks 003
-# done-when 1 (both hooks run on each turn) and 3 (waiting, then finished).
+# 003 (decision 22): the run injects no hook. The turn script sets the end
+# state from the result text. Turn 1 ends on a needs-decision report; turn 2,
+# resumed through run-turn.py (004 has no reply verb yet), ends on a done
+# report: waiting, then finished. The child repo has its own Stop hook, which
+# appends a line to a marker file: it must still run on each turn.
 #
 # Clean-up: the test deletes the run's transcript, then every project folder
 # under ~/.claude/projects/ whose name is this test's temporary path, encoded.
@@ -3412,7 +3325,7 @@ test_live_start_work() {
   local bare="$tmp/origin-live.git" seed="$tmp/seed"
   git init -q --bare "$bare"; git init -q "$seed"
   printf '# Child\n\nMarker phrase: CHILD-MARKER-DOGWOOD\n' > "$seed/CLAUDE.md"
-  # The child's own Stop hook (003 done-when 1): it must still run.
+  # The child's own Stop hook: dispatch injects none, and the child's runs.
   local child_marks="$tmp/child-hook.txt"
   mkdir -p "$seed/.claude"
   printf '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo child >> %s"}]}]}}\n' \
@@ -3449,9 +3362,8 @@ for e in json.load(sys.stdin):
   assert_eq "live: while turn 1 runs, claude agents lists $name with the session ID (done-when 4)" \
     "$sid" "${seen%% *}"
 
-  # Wait for the exit record, not for "not running": the Stop hook (003)
-  # sets waiting or finished BEFORE the process exits, so the state leaves
-  # running a moment before the turn script writes exit_code and pid: null.
+  # The turn script writes the state with the exit record (decision 22), so
+  # "not running" and "exited" are the same moment.
   wait_for 300 run_exited "$rd"
   printf '      %s\n' "status.json:" ; sed 's/^/        /' "$rd/status.json"
   printf '      %s\n' "result:"; python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("result"))' \
@@ -3488,11 +3400,13 @@ print(sum(1 for e in json.load(sys.stdin) if e.get("name") == sys.argv[1]))' "$n
   assert_no_grep "live: ...not a parent CLAUDE.md (done-when 7)" 'PARENT-MARKER-ALDER' "$res"
   assert_no_grep "live: ...not a parent .claude/CLAUDE.md (done-when 7, lister-1)" 'DOTCLAUDE-MARKER-BIRCH' "$res"
 
-  # 003 done-when 1 and 3, turn 1: the injected hook marked the turn, and the
-  # child's own hook ran too.
-  assert_eq "live: turn 1 ended on needs-decision: waiting, marked by the injected hook (003 done-when 1, 3)" \
-    "waiting 1" "$(echo $(run_field "$rd" state) $(run_field "$rd" hook_turn))"
-  assert_eq "live: ...and the child's own Stop hook ran once (003 done-when 1)" "1" \
+  # 003, turn 1: the turn script read needs-decision from the result. No
+  # hook was injected; the child's own hook still ran.
+  assert_eq "live: the run's settings.json has no hooks key (decision 22)" "False" \
+    "$(python3 -c 'import json, sys; print("hooks" in json.load(open(sys.argv[1])))' "$rd/settings.json" 2>&1)"
+  assert_eq "live: turn 1 ended on needs-decision: waiting, exit 0 (003)" \
+    "waiting 0" "$(echo $(run_field "$rd" state) $(run_field "$rd" exit_code))"
+  assert_eq "live: ...and the child's own Stop hook ran once" "1" \
     "$(grep -c '^child$' "$child_marks" 2>/dev/null || echo 0)"
 
   # Turn 2, resumed: -p -r with the same settings.json, ending on done.
@@ -3501,13 +3415,13 @@ print(sum(1 for e in json.load(sys.stdin) if e.get("name") == sys.argv[1]))' "$n
   (cd "$ws" && python3 "$S/run-turn.py" --run "$(basename "$rd")" --turn 2 --resume >/dev/null 2>&1)
   printf '      %s\n' "turn 2 result:"; python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("result"))' \
     "$rd/turns/2.json" 2>&1 | sed 's/^/        /'
-  assert_eq "live: resumed turn 2 ended on done: finished, exit 0, marked as turn 2 (003 done-when 1-3)" \
-    "finished 0 2" "$(echo $(run_field "$rd" state) $(run_field "$rd" exit_code) $(run_field "$rd" hook_turn))"
-  assert_eq "live: ...and the child's own Stop hook ran again on the -p -r turn (003 done-when 1)" "2" \
+  assert_eq "live: resumed turn 2 ended on done: finished, exit 0, turn 2, pid null (003)" \
+    "finished 0 2 None" "$(echo $(run_field "$rd" state) $(run_field "$rd" exit_code) $(run_field "$rd" turn) $(run_field "$rd" pid))"
+  assert_eq "live: ...and the child's own Stop hook ran again on the -p -r turn" "2" \
     "$(grep -c '^child$' "$child_marks" 2>/dev/null || echo 0)"
   assert_eq "live: ...the same session" "$sid" \
     "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["session_id"])' "$rd/turns/2.json" 2>&1)"
-  assert_no_file "live: ...and the hook logged no problem" "$rd/hook.log"
+  assert_no_file "live: ...and no hook.log exists" "$rd/hook.log"
 
   # Clean-up: the transcript, then the project folders of this test's paths.
   rm -f "$HOME/.claude/projects/$enc/$sid.jsonl"
@@ -3560,7 +3474,7 @@ main() {
   test_parent_instructions
   test_worktree_verbs
   test_start_work
-  test_stop_hook
+  test_turn_end_state
   test_local_remote
   test_github_remote
   test_live_start_work

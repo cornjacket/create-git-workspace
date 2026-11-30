@@ -33,7 +33,7 @@ PHYSICAL PATHS. A session started through a symlink runs at the physical path
 (`dogfood` 32 fact 5), so the start directory is resolved first. Each listed
 path is the absolute path of the file as the walk found it.
 
-Stdlib only, like `_runs_lib.py`, so the launch and a hook can import it
+Stdlib only, like `_runs_lib.py`, so the launch can import it
 without the workspace's PyYAML.
 """
 import json
@@ -43,7 +43,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from _runs_lib import SETTINGS_FILE, stop_hook_settings, write_atomic  # noqa: E402
+from _runs_lib import SETTINGS_FILE, write_atomic  # noqa: E402
 
 INSTRUCTION_FILES = ("CLAUDE.md", "CLAUDE.local.md")
 # `<dir>/.claude/CLAUDE.md`: listed in every parent folder except `~`, where it
@@ -107,13 +107,13 @@ def parent_instruction_files(start, keep=(), home=None):
             if str(p) not in kept and str(p.resolve()) not in kept]
 
 
-def run_settings(excludes, rdir):
-    """The run's `--settings` object: `claudeMdExcludes` and the `Stop` hook.
+def run_settings(excludes):
+    """The run's `--settings` object: `claudeMdExcludes` only.
 
-    The hook (`dispatch` 003) is `_runs_lib.stop_hook_settings(rdir)`.
-    `--settings` hooks merge with the child repo's own hooks (2.1.332, `003`
-    step 1), so adding it disables none of the child's hooks."""
-    return {"claudeMdExcludes": list(excludes), "hooks": stop_hook_settings(rdir)}
+    No `hooks` key: the turn script sets each turn's end state, so the run
+    injects no hook (`dispatch` decision 22). The child's own hooks run as
+    they would without dispatch."""
+    return {"claudeMdExcludes": list(excludes)}
 
 
 def write_run_settings(rdir, start, keep=(), home=None):
@@ -122,5 +122,5 @@ def write_run_settings(rdir, start, keep=(), home=None):
     `rdir` comes from `_runs_lib.run_dir`. The launch calls this once; every
     later turn passes the same file (`dispatch` decision 12). Returns the path."""
     excludes = parent_instruction_files(start, keep=keep, home=home)
-    body = json.dumps(run_settings(excludes, rdir), indent=2) + "\n"
+    body = json.dumps(run_settings(excludes), indent=2) + "\n"
     return write_atomic(rdir, SETTINGS_FILE, body)

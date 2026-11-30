@@ -27,14 +27,19 @@ What it does, in order:
      and the state, by `_runs_lib.exit_state`:
 
         exit non-zero, or turns/<n>.json empty or not JSON  -> stopped  (decision 16)
-        clean exit, state still `running`                   -> waiting
-        clean exit, state already waiting/finished          -> kept
+        clean exit, report block `Status: done`             -> finished (decision 17)
+        clean exit, anything else                           -> waiting
 
-     `waiting` is the NEUTRAL state for a clean exit. It claims nothing: the
-     leader must read the result. The Stop hook (`stop-hook.py`, `003`)
-     picks `waiting` or `finished` from the child's report block (decision
-     17). It fires before the process exits, so this script keeps the state
-     it set. A crash still gives `stopped`, whatever the hook set.
+     "Anything else" is `blocked`, `needs-decision`, no report block, the
+     unfilled template line, or a JSON result with no `result` text. The
+     report block is read from the `result` text of turns/<n>.json, the
+     child's final message (`_runs_lib.report_status`).
+
+THIS SCRIPT IS THE ONLY WRITER OF A TURN'S END STATE (decision 22). There is
+no `Stop` hook. The state leaves `running` in the same write that records the
+exit, after the process has exited, so no reader sees `waiting` or `finished`
+while `pid` is still set. (A turn script killed with SIGKILL writes nothing,
+so a dead PID under `running` is still possible; `004` shows that mismatch.)
 
 THE EXIT CODE. A turn killed by a signal records 128 + the signal number, as a
 shell does (SIGTERM -> 143). A missing `claude` records 127.
@@ -49,7 +54,6 @@ script names none of them as strings of its own.
 Stdlib only, like `_runs_lib.py`.
 """
 import argparse
-import json
 import os
 import signal
 import subprocess
@@ -84,25 +88,10 @@ def exit_code_of(returncode):
     return 128 - returncode if returncode < 0 else returncode
 
 
-def has_json_result(path):
-    """True if `path` holds one non-empty JSON value (decision 16)."""
-    try:
-        text = Path(path).read_text()
-    except OSError:
-        return False
-    if not text.strip():
-        return False
-    try:
-        json.loads(text)
-    except ValueError:
-        return False
-    return True
-
-
 def record_exit(rdir, turn, code):
     """Write the exit record for `turn` and return the new status."""
-    json_ok = has_json_result(Path(rdir) / R.result_file(turn))
-    return R.turn_exited(rdir, turn, code, json_ok)
+    json_ok, text = R.read_result(Path(rdir) / R.result_file(turn))
+    return R.turn_exited(rdir, turn, code, json_ok, text)
 
 
 def run_turn(rdir, turn, resume=False):
