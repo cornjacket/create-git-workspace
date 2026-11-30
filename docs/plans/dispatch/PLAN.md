@@ -1051,6 +1051,9 @@ Settled by the user on 2026-10-22 unless marked. One line each.
    `Stop` hook through `--settings` and a run directory through `--add-dir`.
    Rules out a hook file in every child repo. (Proposal mechanics, adopted with
    the effort; `003` must confirm it is possible.)
+   *Amended by decision 22 on 2026-11-29: no `Stop` hook. The turn script
+   writes each turn's end state. The rest stands: nothing is installed in the
+   child, and the run directory is passed with `--add-dir`.*
 5. **Child sessions do not run with bypass permissions.** The profile they do
    get is open question 2.
 6. **The session ID is recorded from `--bg`'s output, not chosen.**
@@ -1198,6 +1201,23 @@ Settled by the user on 2026-10-22 unless marked. One line each.
       intelligent" (`011`).
     - **Still open** (`011` done-when): how the `launchd` job is installed
       and removed, its interval, and the notification tool.
+22. **The turn script is the only writer of a turn's end state; no `Stop`
+    hook** (owner, 2026-11-29; answers open question 10). Amends decision 4,
+    which named a `Stop` hook as the status channel. After a clean exit,
+    `run-turn.py` reads the final `result` text in `turns/<n>.json` and
+    applies decision 17. A crash, a kill, a non-zero exit, or an empty or
+    non-JSON result still gives `stopped` (decision 16).
+    - **Why:**
+      - One writer per turn instead of two.
+      - No window where the state says `finished` while the process still
+        runs. `004`'s reader can trust `state`, so it needs no workaround.
+      - Dispatch no longer depends on Claude Code merging `--settings` hooks
+        with a repo's own hooks.
+    - **Effect:** the run's `settings.json` holds `claudeMdExcludes` only.
+      `stop-hook.py`, `hook.log`, and the `hook_turn` / `hook_at` fields go.
+      The report-block parser moves into `_runs_lib.py`, unchanged.
+    - The merge result stays in the CLI facts. It is still true, and useful
+      to any later injected hook.
 
 ## Open questions
 
@@ -1286,7 +1306,7 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
    `claude agents --json` lists a running `-p` run by name, with PID and
    session ID (decision 14). After exit, the leader needs the exit code and
    the `--output-format json` result.
-10. **Does `003`'s `Stop` hook fit a `-p` run?** Unchecked: whether a `Stop`
+10. ~~Does `003`'s `Stop` hook fit a `-p` run?~~ Unchecked: whether a `Stop`
     hook from `--settings` fires under `-p` and under `-p -r`. If process exit
     already marks the end of each turn, `003` may shrink or go. Not decided.
     **Fact answered** (`009`, 2.1.332): a `Stop` hook from `--settings` fires
@@ -1308,6 +1328,8 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
     message. That is the only thing left: whether to keep two writers
     (decision 4) or move the rule into the turn script and drop the hook.
     It is the owner's call on decision 4; nothing technical blocks either.
+    **Answered by decision 22** (owner, 2026-11-29): drop the hook. The turn
+    script reads the `result` text and applies decision 17.
 11. **How does a `-p` launch yield its session ID?** Candidates: `-p` with
     `--session-id <uuid>` chosen by the leader (refused only by `--bg` so far),
     or the ID read from `--output-format json`. Unchecked on 2.1.327.
