@@ -1928,6 +1928,16 @@ Settled by the user on 2026-10-22 unless marked. One line each.
       and the new record are made under `start_locked`, so two launches
       cannot both take the last place; branch mode now takes that lock
       too.
+34. **An approval item names every action it asks for** (owner,
+    2026-11-30; dispatch hardening). The managed `CLAUDE.md` block's
+    "Reply format" rule gains item 5: `merge-and-push-N` (merge the branch
+    run, end it, push `main`), `merge-N` (merge and end only), `push-N`
+    (push only). An approval of "merge" does not cover the push.
+    - **Why:** on 2026-11-30, auto mode refused `git push` three times
+      after an approval item that said only "merge". The owner's "yes" did
+      not name the push, so the classifier was right to refuse it.
+    - **Cost:** three lines; the managed block is 50 lines, under its cap
+      of 60.
 
 ## Open questions
 

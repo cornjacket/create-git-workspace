@@ -358,6 +358,10 @@ test_claude_md() {
     '## \[<repo>\] \[<topic>\]' "$d/CLAUDE.md"
   assert_grep "...and the repo after each attention item's label" \
     '\*\*push-21 \(ws-claude-create\):\*\*' "$d/CLAUDE.md"
+  # An approval names every action it asks for (dispatch decision 34).
+  assert_grep "...and an approval item names each action: merge-and-push-N" \
+    'names every action it asks for: `merge-and-push-N`' "$d/CLAUDE.md"
+  assert_grep "...merge-N and push-N" '`merge-N` \(merge and end only\), `push-N` \(push only\)' "$d/CLAUDE.md"
   # The cross-repo rationale moved to the guide; the kernel points at it.
   assert_grep "guide explains cross-repo tagging" \
     '^## 9\. Working across repos$' "$d/.workspace/status-guide.md"

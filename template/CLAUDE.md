@@ -36,6 +36,9 @@ remove a repo, set up or debug the scheduled routine, or run the status pipeline
   4. The end-of-turn table has the label first, then the repo and a short title per row;
      commit SHAs go only in its last column, never in prose. Each "Needs your attention"
      item starts with its label, then the repo: `**push-21 ({{WORKSPACE_NAME}}):** …`.
+  5. An approval item names every action it asks for: `merge-and-push-N` (merge the branch
+     run, end it, push `main`), `merge-N` (merge and end only), `push-N` (push only).
+     An approval of "merge" does not cover the push.
 - **Never hand-edit `.workspace/repos.yml`.** It is a lockfile the repo verbs write
   and `bootstrap.sh` replays. `make` (no target) lists every verb.
 - **Never hand-write `summary.md`, `daily-plan-summary.md`, or `.workspace/state/`.**
