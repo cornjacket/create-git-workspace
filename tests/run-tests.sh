@@ -4272,7 +4272,10 @@ PY
   assert_eq "...waiting, so a reply can follow" "waiting" "$(run_field "$rd" state)"
   assert_eq "turn 1 (make start-work): no make variable reaches claude" "none" "$(leaked "$envdir/turn-1.json")"
   assert_eq "...and the caller's own variables still do" "kept" "$(env_field "$envdir/turn-1.json" ENV_KEEP)"
-  assert_eq "...PATH included" "$stub" "$(env_field "$envdir/turn-1.json" PATH | cut -d: -f1)"
+  # The stub folder is one PATH entry, not always the first: under a pyenv shim,
+  # `pyenv exec` puts the Python version's bin folder in front of the PATH.
+  assert_eq "...PATH included" "$stub" \
+    "$(env_field "$envdir/turn-1.json" PATH | tr : '\n' | grep -Fx -- "$stub")"
 
   # --- turn 2 through make run-reply, with ARGS on the command line too ---
   out=$(cd "$ws" && PATH="$stub:$PATH" STUB_ENV_DIR="$envdir" ENV_KEEP=kept \
