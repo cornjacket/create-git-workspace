@@ -64,7 +64,8 @@ exactly one copy to keep correct.
   `make run-end RUN=<id>` removes the worktree (dirty refused, branch kept)
   and marks the run ended. On an on-main run, `run-end` removes nothing; the run folder stays, and `make runs` hides it
   unless `ARGS=--all`. A stuck `MISMATCH` run is cleared with
-  `make run-stop RUN=<id>`, which never kills a process. `make runs-clean`
+  `make run-stop RUN=<id>`, which kills nothing; `ARGS=--kill` stops a
+  runaway run's own turn script and `claude` by their recorded PIDs. `make runs-clean`
   only lists old ended folders until you add `ARGS=--yes`.
 
 ## Orientation
@@ -79,7 +80,7 @@ make start-work ARGS="<repo> <task> --title T --prompt-file F [--main]"   a back
 make runs [ARGS="--all --json" | ARGS=--watch] | run-status RUN=<id>   the open runs (or a live dashboard), or one run and its question
 make run-reply RUN=<id> FILE=<path>|-   the next turn of a waiting run, in the background
 make run-merge RUN=<id>                owner asked: fast-forward main to a finished branch run
-make run-end | run-stop RUN=<id>       end a run, or clear a stuck one
+make run-end | run-stop RUN=<id> [ARGS=--kill]   end a run, clear a stuck one, or stop a runaway one
 make runs-clean [ARGS="--days N --yes"]   delete old ended run folders (lists only without --yes)
 make runs-alert-install | runs-alert-remove | runs-alert   the macOS push alert: load, unload, or one check
 make routine-registered ARGS="…" | routine-check   phase two of registration

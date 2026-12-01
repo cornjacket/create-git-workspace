@@ -4,6 +4,7 @@
                          `include_ended=True` adds the ended ones
     read_run(rid)        one run, with the last turn's result text and files
     run_processes(...)   the live processes of one run, for `make run-stop`
+    recorded_processes(...) the run's live recorded PIDs, for `--kill`
 
 `make runs`, `make run-status` and `make run-reply` use it, and `011` (the
 watch view and the `launchd` push alert, decision 21) reuses it as is: one
@@ -233,12 +234,53 @@ def run_processes(rid, status):
         pid, cmd = int(parts[0]), parts[1]
         if pid == os.getpid():
             continue
-        argv = cmd.split()
-        turn_script = any(a.endswith("run-turn.py") for a in argv) and any(
-            argv[i] == "--run" and i + 1 < len(argv) and argv[i + 1] == rid
-            for i in range(len(argv)))
-        if session_id in cmd or turn_script:
+        if session_id in cmd or is_turn_script(cmd, rid):
             out.append((pid, cmd))
+    return out
+
+
+def is_turn_script(cmd, rid):
+    """True if the command line `cmd` is `run-turn.py ... --run <rid>`."""
+    argv = cmd.split()
+    return any(a.endswith("run-turn.py") for a in argv) and any(
+        argv[i] == "--run" and i + 1 < len(argv) and argv[i + 1] == rid
+        for i in range(len(argv)))
+
+
+def pid_command(pid):
+    """The command line of live process `pid`, or None if there is none.
+
+    Raises OSError if `ps` cannot be run."""
+    if not isinstance(pid, int) or pid <= 0:
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return None
+    except PermissionError:
+        pass
+    r = subprocess.run(["ps", "-p", str(pid), "-o", "command="],
+                       capture_output=True, text=True, timeout=5)
+    return r.stdout.strip() or None
+
+
+def recorded_processes(rid, status):
+    """[(pid, role)] of the run's RECORDED processes that are alive now.
+
+    `run-stop --kill` (decision 32) acts on these only. The PIDs come from
+    the record: `turn_pid` (role `turn script`) and `pid` (role `claude`).
+    A name pattern never selects a process. The command line is checked
+    only so that a reused PID is not taken for the run's: the turn script's
+    must be `run-turn.py --run <rid>`, claude's must hold the session ID.
+    Raises OSError if `ps` cannot be run."""
+    _name, session_id = R.live_keys(status)
+    out = []
+    for pid, role, owns in (
+            (R.turn_pid_of(status), "turn script", lambda c: is_turn_script(c, rid)),
+            (R.pid_of(status), "claude", lambda c: session_id in c)):
+        cmd = pid_command(pid)
+        if cmd is not None and owns(cmd):
+            out.append((pid, role))
     return out
 
 

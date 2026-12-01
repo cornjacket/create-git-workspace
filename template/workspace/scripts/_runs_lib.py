@@ -84,8 +84,12 @@ TURNS_DIR = "turns"
 #      `mode: branch` (and a v1 record with `ended_at: null`). An older
 #      reader refuses a v4 file rather than treat a main checkout as a
 #      worktree it may remove.
-SCHEMA_VERSION = 4
-_UPGRADABLE = (1, 3)
+#   5  adds `turn_pid` (decision 32): the turn script's own PID, so
+#      `run-stop --kill` can find the run's processes by PID. A v1, v3 or v4
+#      record reads as v5 with `turn_pid: null` (and the v3/v4 defaults
+#      above). An older reader refuses a v5 file.
+SCHEMA_VERSION = 5
+_UPGRADABLE = (1, 3, 4)
 
 # The run states. `001` reserves the names; the writers set them.
 #   running   a turn process is live.
@@ -130,6 +134,7 @@ FIELDS = (
     ("updated_at",   _STR,  False),   # every write: ISO 8601
     ("ended_at",     _STR,  True),    # run end (`005`): ISO 8601; null while open
     ("mode",         _STR,  False),   # at launch: one of MODES (decision 26)
+    ("turn_pid",     _INT,  True),    # turn start: the turn script's PID; null at exit
 )
 FIELD_NAMES = tuple(f[0] for f in FIELDS)
 
@@ -212,6 +217,7 @@ def new_status(*, repo, task, title, worktree, branch, session_id, turn=1,
         "updated_at": t,
         "ended_at": None,
         "mode": mode,
+        "turn_pid": None,
     }
 
 
@@ -325,6 +331,18 @@ def pid_of(status):
     return validate(status)["pid"]
 
 
+def exit_code_of(status):
+    """The last turn's exit code, or None while a turn runs or if unknown."""
+    return validate(status)["exit_code"]
+
+
+def turn_pid_of(status):
+    """The PID of the live turn's turn script (`run-turn.py`), or None.
+
+    None also for a record written before schema 5 (decision 32)."""
+    return validate(status)["turn_pid"]
+
+
 def live_keys(status):
     """(name, session_id): what matches a run to a `claude agents` entry."""
     validate(status)
@@ -435,6 +453,44 @@ ALERT_CONFIG = (
 )
 
 
+# The limit on open runs (`010`, decision 33). Same shape as WATCH_CONFIG.
+#   run_max_open  how many runs may be open at once, across all repos. An
+#                 open run is one with `ended_at` null, whatever its state.
+#                 At the limit, `start-work` refuses. No queue, no override.
+LIMIT_CONFIG = (
+    ("run_max_open", 2, 1),
+)
+UNREADABLE = "unreadable"
+
+
+def open_runs(runs_dir=None):
+    """[(run ID, state)] of every open run, all repos, oldest first.
+
+    A run is open until it ends (`ended_at` set), in any state (decision 33).
+    A folder whose `status.json` cannot be read is listed with the state
+    UNREADABLE: nothing says it ended, so it counts (as in decision 26). A
+    folder with no `status.json` yet is skipped: the launch writes it under
+    `start_locked`, so a caller holding that lock sees only a failed launch
+    there."""
+    folder = Path(runs_dir or RUNS_DIR)
+    out = []
+    if not folder.is_dir():
+        return out
+    for d in sorted(folder.iterdir()):
+        if not d.is_dir() or d.name.startswith("."):
+            continue
+        try:
+            status = read_status(d)
+        except FileNotFoundError:
+            continue
+        except (RunStatusError, OSError, ValueError):
+            out.append((d.name, UNREADABLE))
+            continue
+        if status["ended_at"] is None:
+            out.append((d.name, status["state"]))
+    return out
+
+
 def watch_settings(cfg, table=WATCH_CONFIG):
     """{key: value} for WATCH_CONFIG (or another such `table`), from a parsed
     `config.yml` dict.
@@ -471,7 +527,21 @@ def mark_stopped(rdir):
     status = read_status(rdir)
     if status["state"] != RUNNING:
         raise RunStatusError(f"the run is {status['state']}, not running")
-    status.update(state=STOPPED, pid=None)
+    status.update(state=STOPPED, pid=None, turn_pid=None)
+    write_status(rdir, status)
+    return status
+
+
+def mark_killed(rdir):
+    """Record that `run-stop --kill` stopped the run (decision 32).
+
+    Sets `stopped`, `pid: null`, `turn_pid: null`, whatever the turn script
+    wrote at its exit. `exit_code` and `result_file` stay as they are: the
+    turn script records them if it lived to see claude exit; if it was
+    killed too, they stay null. The caller kills first; this function kills
+    nothing. Returns the record."""
+    status = read_status(rdir)
+    status.update(state=STOPPED, pid=None, turn_pid=None)
     write_status(rdir, status)
     return status
 
@@ -556,10 +626,12 @@ def exit_state(exit_code, json_ok, text=None):
     return report_state(report_status(text))
 
 
-def turn_started(rdir, turn, pid):
-    """Record that turn `turn` is live as process `pid`. Returns the record."""
+def turn_started(rdir, turn, pid, turn_pid=None):
+    """Record that turn `turn` is live as claude process `pid`, under the
+    turn script `turn_pid` (decision 32). Returns the record."""
     status = read_status(rdir)
-    status.update(state=RUNNING, turn=int(turn), pid=pid, exit_code=None, result_file=None)
+    status.update(state=RUNNING, turn=int(turn), pid=pid, turn_pid=turn_pid,
+                  exit_code=None, result_file=None)
     write_status(rdir, status)
     return status
 
@@ -570,7 +642,7 @@ def turn_exited(rdir, turn, exit_code, json_ok, text=None):
     `json_ok` and `text` come from `read_result` on the turn's result file."""
     status = read_status(rdir)
     status.update(state=exit_state(exit_code, json_ok, text),
-                  turn=int(turn), pid=None, exit_code=int(exit_code),
+                  turn=int(turn), pid=None, turn_pid=None, exit_code=int(exit_code),
                   result_file=result_file(turn))
     write_status(rdir, status)
     return status
@@ -636,8 +708,9 @@ def start_locked(runs_dir=None):
     """Hold the launch lock for a check-then-create across all runs.
 
     Two on-main launches of one repo at once would each see no open on-main
-    run and both start (decision 26). The launch checks and writes the new
-    run's status.json under this lock."""
+    run and both start (decision 26). Two launches at the open-run limit
+    would each see room for one (decision 33). The launch checks and writes
+    the new run's status.json under this lock."""
     folder = Path(runs_dir or RUNS_DIR)
     folder.mkdir(parents=True, exist_ok=True)
     with open(folder / _START_LOCK, "a") as fh:
@@ -664,16 +737,21 @@ def run_locked(rdir):
 
 
 def _upgrade(data):
-    """A v1 or v3 record as v4. Anything else is returned as is.
+    """A v1, v3 or v4 record as v5. Anything else is returned as is.
 
     v1 gains `ended_at: null`; v1 and v3 gain `mode: branch`, because every
-    run before v4 was a branch run."""
+    run before v4 was a branch run; all three gain `turn_pid: null`. A record
+    that already holds a later version's field is not upgraded, so
+    `validate` refuses it."""
     if not isinstance(data, dict) or data.get("schema") not in _UPGRADABLE \
-            or "mode" in data:
+            or "turn_pid" in data:
         return data
-    if data["schema"] == 1 and "ended_at" in data:
+    v = data["schema"]
+    if (v == 1 and "ended_at" in data) or (v in (1, 3) and "mode" in data) \
+            or (v == 4 and "mode" not in data):
         return data
-    up = dict(data, schema=SCHEMA_VERSION, mode=MODE_BRANCH)
+    up = dict(data, schema=SCHEMA_VERSION, turn_pid=None)
+    up.setdefault("mode", MODE_BRANCH)
     up.setdefault("ended_at", None)
     return up
 
@@ -681,7 +759,7 @@ def _upgrade(data):
 def read_status(rdir):
     """Read and validate `<rdir>/status.json`. Raises RunStatusError if invalid.
 
-    A v1 or v3 record is upgraded in memory (`_upgrade`); the file is not
+    A v1, v3 or v4 record is upgraded in memory (`_upgrade`); the file is not
     rewritten."""
     p = Path(rdir) / STATUS_FILE
     try:

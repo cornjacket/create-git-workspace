@@ -93,7 +93,7 @@ real interface and read better for anything with arguments.
 | `make run-reply` | `run-reply.py` | send a reply as the run's next turn, in the background. `RUN=<id> FILE=<path>`, or `FILE=-` for stdin |
 | `make run-merge` | `run-merge.py` | **only when you ask:** fast-forward the main checkout to a finished branch-mode run's branch. Refuses anything that is not a fast-forward. Never pushes; does not end the run (§3). `RUN=<id>` |
 | `make run-end` | `run-end.py` | end a run and mark it ended; the run folder stays. A branch-mode run's worktree is removed (branch kept); an on-main run removes nothing (§3). `RUN=<id>` |
-| `make run-stop` | `run-stop.py` | clear a stuck `MISMATCH` run to `stopped`, only when no process of the run is alive. Never kills anything. `RUN=<id>` |
+| `make run-stop` | `run-stop.py` | clear a stuck `MISMATCH` run to `stopped`, only when no process of the run is alive. Kills nothing. With `ARGS=--kill`, first stops a running run's turn script and `claude`, by the PIDs in `status.json`. `RUN=<id>` |
 | `make runs-clean` | `runs-clean.py` | list ended run folders past the retention period; `ARGS="--yes"` deletes them. `ARGS="--days N"` overrides the period |
 | `make runs-alert` | `runs-alert.py check` | check the open runs once and post a macOS notification for each change since the last check (§3). What the push alert's `launchd` job runs |
 | `make runs-alert-install` | `runs-alert.py install` | write and load this workspace's push-alert `launchd` job (macOS, §3). Idempotent; re-run after an interval change |
@@ -175,6 +175,14 @@ so its comments and ordering survive.
   Branch mode needs no flag. There is no `--branch` flag: it is refused as
   an unknown argument.
 
+  **The limit on open runs.** At most `run_max_open` runs (`config.yml`,
+  default 2) are open at once, across all repos. A run is open until
+  `make run-end` ends it, in any state (`running`, `waiting`, `finished`,
+  `stopped`). At the limit, either mode refuses before it makes anything: it
+  lists the open runs and names `make run-end`. There is no queue and no
+  override flag. A run folder with an unreadable `status.json` counts as
+  open.
+
   An on-main start **refuses**, before it makes anything:
   - a second on-main run of the same repo while one is open (not ended). At
     most one on-main run per repo is open at a time. A branch-mode run of the
@@ -191,8 +199,10 @@ so its comments and ordering survive.
   2. The run directory `.workspace/runs/<date>-<repo>-<task>/`, with the prompt
      as `turns/1.prompt.md`. It is machine-local and ignored by the wrapper.
   3. `settings.json`: the parent instruction files of the child's folder as
-     `claudeMdExcludes`. It holds no hooks, so the child's own hooks run as
-     usual.
+     `claudeMdExcludes`, and `permissions.deny` rules that refuse `git push`,
+     `git -C <path> push` and `gh pr merge`: the push and the merge are your
+     gate. The rules are a guard, not a sandbox. It holds no hooks, so the
+     child's own hooks run as usual.
   4. A new session ID in `status.json`, before turn 1 starts.
   5. `run-turn.py` for turn 1, detached, so it outlives your shell.
 
@@ -334,6 +344,13 @@ so its comments and ordering survive.
     run is alive: no command line holds the session ID, and no `run-turn.py
     --run <id>` runs. It never kills a process. After it, reply or end the
     run.
+  - `make run-stop RUN=<id> ARGS=--kill` stops a runaway `running` run. It
+    sends SIGTERM to the run's turn script and its `claude`, found by the
+    PIDs `status.json` records (`turn_pid`, `pid`), never by a name. After
+    10 seconds (`--wait`) it sends SIGKILL to any that still live. Then it
+    writes `stopped` and null PIDs. Other processes the child started are
+    not touched. A record written before schema 5 has no `turn_pid`; then
+    only `claude` is signalled, and the turn script records the exit.
   - `make runs-clean` lists the ended run folders whose `ended_at` is older
     than the retention period, and deletes nothing. `ARGS="--yes"` deletes
     them. It never deletes an open run, an unreadable record, or a run a

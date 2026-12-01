@@ -23,6 +23,10 @@
 #                     `make runs ARGS=--watch` (dispatch 011). Default 10.
 #   run_age_limit_minutes OPTIONAL. The watch view flags a `running` or
 #                     `waiting` run older than this. Default 60.
+#   run_max_open      OPTIONAL. How many work-start runs may be open at once,
+#                     across all repos (dispatch 010). A run is open until
+#                     `make run-end` ends it, in any state. At the limit,
+#                     `make start-work` refuses. Default 2.
 #   run_recent_minutes OPTIONAL. The watch view marks a `finished` run younger
 #                     than this as `new`, and dims an older one. Default 120.
 #                     The push alert uses run_age_limit_minutes too.
@@ -38,5 +42,6 @@ generator_version: {{GENERATOR_VERSION}}
 # run_retention_days: 30
 # run_watch_interval_seconds: 10
 # run_age_limit_minutes: 60
+# run_max_open: 2
 # run_recent_minutes: 120
 # run_alert_interval_seconds: 180

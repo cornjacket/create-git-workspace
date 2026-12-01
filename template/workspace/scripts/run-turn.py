@@ -21,10 +21,11 @@ What it does, in order:
      `<session>` is `--session-id <uuid>` for turn 1 and `-r <uuid>` with
      `--resume`. The `--` matters: `--add-dir` takes many values, and without
      it the prompt would be read as a second directory.
-  3. Writes `state: running`, `turn: n`, the claude PID, and clears
+  3. Writes `state: running`, `turn: n`, the claude PID, its own PID as
+     `turn_pid` (decision 32, for `run-stop --kill`), and clears
      `exit_code` / `result_file`.
-  4. Waits. After the exit it writes `exit_code`, `result_file`, `pid: null`
-     and the state, by `_runs_lib.exit_state`:
+  4. Waits. After the exit it writes `exit_code`, `result_file`, `pid: null`,
+     `turn_pid: null` and the state, by `_runs_lib.exit_state`:
 
         exit non-zero, or turns/<n>.json empty or not JSON  -> stopped  (decision 16)
         clean exit, report block `Status: done`             -> finished (decision 17)
@@ -124,7 +125,7 @@ def run_turn(rdir, turn, resume=False):
             return 127
         child["proc"] = proc
         try:
-            R.turn_started(rdir, turn, proc.pid)
+            R.turn_started(rdir, turn, proc.pid, os.getpid())
         except (R.RunStatusError, OSError) as e:
             # Still wait and record the exit: the turn must not look live.
             print(f"run-turn: cannot record the turn start: {e}", file=err, flush=True)

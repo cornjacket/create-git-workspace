@@ -160,6 +160,10 @@ ours() {
     | grep -v -E '^(\.workspace/project/|\.claude/|summary\.md$|daily-plan-summary\.md$)'
 }
 
+allow_open_runs() { # allow_open_runs <ws> <n>: raise run_max_open (dispatch 010) before the fixture commit
+  printf 'run_max_open: %s\n' "$2" >> "$1/.workspace/config.yml"
+}
+
 new_ws() { # new_ws <name> [extra setup.sh args...] -> path on stdout
   local name=$1; shift
   local d="$SANDBOX/$name"
@@ -2393,38 +2397,56 @@ PY
   got=$(printf '%s' "$out" | python3 -c 'import json,sys; print(" ".join(sorted(json.load(sys.stdin))))' 2>&1)
   # The field list from the plan's 001 table, typed out here on purpose: the
   # test checks the code against the plan, not the code against itself.
-  want="branch ended_at exit_code mode name pid repo result_file schema session_id started_at state task title turn updated_at worktree"
+  want="branch ended_at exit_code mode name pid repo result_file schema session_id started_at state task title turn turn_pid updated_at worktree"
   assert_eq "read-back has every schema field and no other" "$want" "$got"
   got=$(printf '%s' "$out" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
-print(d["schema"], d["state"], d["turn"], d["pid"], d["exit_code"], d["result_file"], d["name"])' 2>&1)
+print(d["schema"], d["state"], d["turn"], d["pid"], d["exit_code"], d["result_file"], d["name"], d["turn_pid"])' 2>&1)
   assert_eq "read-back holds the exit record" \
-    "4 stopped 1 None 1 turns/1.json child:childrepo:31" "$got"
+    "5 stopped 1 None 1 turns/1.json child:childrepo:31 None" "$got"
   assert_empty "an atomic write leaves no temporary file" \
     "$(find "$rd" -maxdepth 1 -name '.status.*' 2>/dev/null)"
 
-  # Schema 3 (005) added ended_at; schema 4 (013, decision 26) added mode.
-  # A v1 record reads as v4 with ended_at null and mode branch; a v3 record
-  # reads as v4 with mode branch. The read does not rewrite the file. A
-  # withdrawn v2 is refused.
+  # Schema 3 (005) added ended_at; schema 4 (013, decision 26) added mode;
+  # schema 5 (decision 32) added turn_pid. A v1 record reads as v5 with
+  # ended_at null and mode branch; a v3 record reads as v5 with mode branch;
+  # every older record gets turn_pid null. The read does not rewrite the
+  # file. A withdrawn v2 is refused.
+  local v4_rd="$SANDBOX/runs-v4"; mkdir -p "$v4_rd"
+  python3 - "$rd/status.json" "$v4_rd/status.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d.pop("turn_pid"); d["schema"] = 4
+open(sys.argv[2], "w").write(json.dumps(d))
+PY
+  assert_eq "a schema-4 record reads as schema 5, with turn_pid null" "5 branch None" \
+    "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; s = R.read_status(sys.argv[2]); print(s["schema"], s["mode"], R.turn_pid_of(s))' \
+       "$ws/.workspace/scripts" "$v4_rd" 2>&1)"
+  python3 - "$v4_rd/status.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["turn_pid"] = None
+open(sys.argv[1], "w").write(json.dumps(d))
+PY
+  assert_fails "read_status refuses a schema-4 record that already holds turn_pid" \
+    python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; R.read_status(sys.argv[2])' \
+    "$ws/.workspace/scripts" "$v4_rd"
   local v3_rd="$SANDBOX/runs-v3"; mkdir -p "$v3_rd"
   python3 - "$rd/status.json" "$v3_rd/status.json" <<'PY'
 import json, sys
-d = json.load(open(sys.argv[1])); d.pop("mode"); d["schema"] = 3
+d = json.load(open(sys.argv[1])); d.pop("mode"); d.pop("turn_pid"); d["schema"] = 3
 open(sys.argv[2], "w").write(json.dumps(d))
 PY
-  assert_eq "a schema-3 record reads as schema 4, branch mode" "4 branch False" \
+  assert_eq "a schema-3 record reads as schema 5, branch mode" "5 branch False" \
     "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; s = R.read_status(sys.argv[2]); print(s["schema"], s["mode"], R.is_on_main(s))' \
        "$ws/.workspace/scripts" "$v3_rd" 2>&1)"
   local v1_rd="$SANDBOX/runs-v1"; mkdir -p "$v1_rd"
   python3 - "$rd/status.json" "$v1_rd/status.json" <<'PY'
 import json, sys
-d = json.load(open(sys.argv[1])); d.pop("ended_at"); d.pop("mode"); d["schema"] = 1
+d = json.load(open(sys.argv[1])); d.pop("ended_at"); d.pop("mode"); d.pop("turn_pid"); d["schema"] = 1
 open(sys.argv[2], "w").write(json.dumps(d))
 PY
   local v1_hash; v1_hash=$(file_hash "$v1_rd/status.json")
-  assert_eq "a schema-1 record reads as schema 4, branch mode, not ended" "4 branch None False" \
+  assert_eq "a schema-1 record reads as schema 5, branch mode, not ended" "5 branch None False" \
     "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; s = R.read_status(sys.argv[2]); print(s["schema"], s["mode"], s["ended_at"], R.is_ended(s))' \
        "$ws/.workspace/scripts" "$v1_rd" 2>&1)"
   assert_eq "...and the read leaves the file as it was" "$v1_hash" "$(file_hash "$v1_rd/status.json")"
@@ -2582,8 +2604,8 @@ import json, sys
 d = json.load(open(sys.argv[1]))
 print(" ".join(sorted(d)))
 print("\n".join(d["claudeMdExcludes"]))' "$rd/settings.json" 2>&1)
-  assert_eq "settings.json holds claudeMdExcludes only, equal to the list (no hooks key; decision 22)" \
-    "claudeMdExcludes
+  assert_eq "settings.json holds claudeMdExcludes, equal to the list, and permissions (no hooks key; decisions 22, 31)" \
+    "claudeMdExcludes permissions
 $listed" "$got"
   assert_no_file "...and writes no status.json (that record is the launch's)" "$rd/status.json"
   assert_empty "...and leaves no temporary file" "$(find "$rd" -maxdepth 1 -name '.settings.*')"
@@ -2847,6 +2869,7 @@ test_start_work() {
     commit -qm "docs(claude): commit-discipline kernel"
   git -C "$ws/alpha" push -q origin main
   git -C "$ws" add -A
+  allow_open_runs "$ws" 20; git -C "$ws" add -A
   git -C "$ws" -c user.email="$TEST_AUTHOR" -c user.name=Dev commit -qm "workspace: add alpha"
 
   local stub="$SANDBOX/stub-bin"; write_claude_stub "$stub"
@@ -2935,7 +2958,8 @@ print(d["repo"], d["task"], d["title"], d["branch"], d["name"], d["turn"], d["wo
   assert_grep "...and that PID is the live claude process" 'claude' \
     <(ps -p "$pid" -o command= 2>/dev/null)
 
-  # settings.json: claudeMdExcludes only, equal to the lister for the worktree.
+  # settings.json: claudeMdExcludes, equal to the lister for the worktree, and
+  # the deny rules (decision 31).
   local listed got
   listed=$(python3 "$S/parent-instructions.py" list "$wt")
   got=$(python3 -c '
@@ -2943,9 +2967,15 @@ import json, sys
 d = json.load(open(sys.argv[1]))
 print(" ".join(sorted(d)))
 print("\n".join(d["claudeMdExcludes"]))' "$rd/settings.json" 2>&1)
-  assert_eq "settings.json holds claudeMdExcludes only, equal to the worktree's lister output (no hooks; decision 22)" \
-    "claudeMdExcludes
+  assert_eq "settings.json holds claudeMdExcludes, equal to the worktree's lister output, and permissions (no hooks; decisions 22, 31)" \
+    "claudeMdExcludes permissions
 $listed" "$got"
+  assert_eq "...whose deny list refuses git push, git -C <path> push and gh pr merge (decision 31)" \
+    "Bash(git push)|Bash(git push *)|Bash(git -C * push)|Bash(git -C * push *)|Bash(gh pr merge)|Bash(gh pr merge *)|permissions:deny" \
+    "$(python3 -c '
+import json, sys
+p = json.load(open(sys.argv[1]))["permissions"]
+print("|".join(p["deny"]) + "|permissions:" + " ".join(sorted(p)))' "$rd/settings.json" 2>&1)"
   assert_grep "...which names the wrapper's CLAUDE.md" "^$(cd "$ws" && pwd -P)/CLAUDE\.md\$" \
     <(printf '%s\n' "$listed")
 
@@ -3162,8 +3192,8 @@ PY
 
   turn_run "$(printf "$report" done)"
   assert_eq "a done report: finished, exit 0, pid null" "finished 0 1 None" "$(fields)"
-  assert_succeeds "...and the record is valid, schema 4" python3 -c \
-    'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; assert R.read_status(sys.argv[2])["schema"] == 4' \
+  assert_succeeds "...and the record is valid, schema 5" python3 -c \
+    'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; assert R.read_status(sys.argv[2])["schema"] == 5' \
     "$S" "$runs/$id"
   turn_run "$(printf "$report" blocked)"
   assert_eq "a blocked report on a resumed turn: waiting" "waiting 0 2 None" "$(fields)"
@@ -3216,8 +3246,10 @@ write_dispatch_stub() { # write_dispatch_stub <dir>
   cat > "$1/claude" <<'PY'
 #!/usr/bin/env python3
 # Stub claude for the status and reply tests: no network, no tokens.
-import json, os, sys, time
+import json, os, signal, sys, time
 args = sys.argv[1:]
+if os.environ.get("STUB_IGNORE_TERM"):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
 if args[:1] == ["agents"]:
     src = os.environ.get("STUB_AGENTS")
     print(open(src).read() if src and os.path.exists(src) else "[]")
@@ -3496,6 +3528,7 @@ test_run_end() {
   local ws; ws=$(new_ws ws-end)
   local S="$ws/.workspace/scripts" runs="$ws/.workspace/runs"
   local bare="$SANDBOX/origin-end.git"
+  allow_open_runs "$ws" 20
   bare_origin "$bare"
   python3 "$S/add-repo.py" "$bare" --name alpha >/dev/null 2>&1
   git -C "$ws/alpha" add -A
@@ -3524,7 +3557,7 @@ test_run_end() {
   wait_for 10 run_has_pid "$runs/$R3"
   assert_eq "fixture: two finished runs and one held running" "finished finished running" \
     "$(echo $(run_field "$runs/$R1" state) $(run_field "$runs/$R2" state) $(run_field "$runs/$R3" state))"
-  assert_eq "fixture: new records are schema 4, branch mode, not ended" "4 branch None" \
+  assert_eq "fixture: new records are schema 5, branch mode, not ended" "5 branch None" \
     "$(echo $(run_field "$runs/$R1" schema) $(run_field "$runs/$R1" mode) $(run_field "$runs/$R1" ended_at))"
 
   # --- run-end refusals: non-zero, nothing changed ---
@@ -3653,6 +3686,66 @@ PY
   out=$(cd "$ws" && PATH="$stub:$PATH" make run-end RUN=$M 2>&1); rc=$?
   assert_eq "...and ends it once the folder is gone" "0 stopped" "$rc $(run_field "$runs/$M" state)"
 
+  # --- run-stop --kill stops a runaway run by its recorded PIDs (decision 32) ---
+  local K="$day-alpha-44" KH="$day-alpha-45" kgate="$SANDBOX/end-never.gate"; rm -f "$kgate"
+  launch 44 STUB_GATE="$kgate"
+  wait_for 10 run_has_pid "$runs/$K"
+  local kpid ktpid; kpid=$(run_field "$runs/$K" pid); ktpid=$(run_field "$runs/$K" turn_pid)
+  assert_grep "the turn script records its own PID as turn_pid" \
+    "run-turn\.py --run $K " <(ps -p "$ktpid" -o command= 2>/dev/null)
+  # A decoy whose command line matches the run by name: --kill must not touch it.
+  python3 -c 'import time; time.sleep(60)' run-turn.py --run "$K" "$(run_field "$runs/$K" session_id)" >/dev/null 2>&1 &
+  local decoy=$!
+  wait_for 5 sh -c "ps -p $decoy -o command= | grep -q 'run-turn.py --run $K'"
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-stop RUN=$K 2>&1); rc=$?
+  if [ "$rc" -ne 0 ]; then ok "run-stop without --kill still refuses a live run"; else bad "run-stop without --kill still refuses a live run" "$out"; fi
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-stop RUN=$K ARGS=--kill 2>&1); rc=$?
+  printf '%s\n' "$out" | sed 's/^/      /'
+  assert_eq "make run-stop ARGS=--kill on a running run exits 0" "0" "$rc"
+  assert_grep "...names the turn script it stopped" "stopped PID $ktpid \(turn script\) with SIGTERM" <(printf '%s\n' "$out")
+  assert_grep "...and the claude process" "stopped PID $kpid \(claude\) with SIGTERM" <(printf '%s\n' "$out")
+  assert_fails "...the turn script is gone" kill -0 "$ktpid"
+  assert_fails "...claude is gone" kill -0 "$kpid"
+  assert_eq "...the record says stopped, exit 143 (SIGTERM), both PIDs null" "stopped 143 None None" \
+    "$(echo $(run_field "$runs/$K" state) $(run_field "$runs/$K" exit_code) $(run_field "$runs/$K" pid) $(run_field "$runs/$K" turn_pid))"
+  assert_succeeds "...and a process that only matches the run by name is untouched" kill -0 "$decoy"
+  kill "$decoy" 2>/dev/null; wait "$decoy" 2>/dev/null
+  assert_fails "run-stop --kill refuses a run that is not running" \
+    sh -c "cd '$ws' && PATH='$stub:$PATH' make run-stop RUN=$K ARGS=--kill"
+
+  # A child that ignores SIGTERM gets SIGKILL after --wait.
+  launch 45 STUB_GATE="$kgate" STUB_IGNORE_TERM=1
+  wait_for 10 run_has_pid "$runs/$KH"
+  kpid=$(run_field "$runs/$KH" pid); ktpid=$(run_field "$runs/$KH" turn_pid)
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-stop RUN=$KH ARGS="--kill --wait 1" 2>&1); rc=$?
+  printf '%s\n' "$out" | sed 's/^/      /'
+  assert_eq "run-stop --kill on a child that ignores SIGTERM exits 0" "0" "$rc"
+  assert_grep "...and sends SIGKILL after --wait" "stopped PID $kpid \(claude\) with SIGKILL" <(printf '%s\n' "$out")
+  assert_fails "...claude is gone" kill -0 "$kpid"
+  assert_fails "...the turn script is gone" kill -0 "$ktpid"
+  assert_eq "...and the record says stopped, both PIDs null" "stopped None None" \
+    "$(echo $(run_field "$runs/$KH" state) $(run_field "$runs/$KH" pid) $(run_field "$runs/$KH" turn_pid))"
+
+  # A recorded turn_pid that now belongs to another process (a reused PID) is
+  # not killed: --kill finds no live process of the run and clears the
+  # mismatch as run-stop does without it.
+  local N="$day-alpha-53"
+  mkstuck $N 53 >/dev/null
+  sleep 60 &
+  local reused=$!
+  python3 - "$S" "$runs/$N" "$reused" <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R
+s = R.read_status(sys.argv[2]); s["turn_pid"] = int(sys.argv[3]); R.write_status(sys.argv[2], s)
+PY
+  out=$(cd "$ws" && PATH="$stub:$PATH" make run-stop RUN=$N ARGS=--kill 2>&1); rc=$?
+  printf '%s\n' "$out" | sed 's/^/      /'
+  assert_eq "run-stop --kill on a mismatch with a reused PID exits 0, stopped" "0 stopped" \
+    "$rc $(run_field "$runs/$N" state)"
+  assert_grep "...says no process was touched" 'no process was touched' <(printf '%s\n' "$out")
+  assert_succeeds "...and leaves the process with the reused PID alive" kill -0 "$reused"
+  kill "$reused" 2>/dev/null; wait "$reused" 2>/dev/null
+  rmdir "$SANDBOX/end-wt-53"
+
   # --- runs-clean: ended folders past retention only; lists unless --yes ---
   (cd "$ws" && PATH="$stub:$PATH" make run-end RUN=$R2 >/dev/null 2>&1)
   python3 - "$runs/$R2/status.json" <<'PY'
@@ -3718,6 +3811,8 @@ test_on_main_and_merge() {
     commit -qm "docs(claude): commit-discipline kernel"
   git -C "$ws/alpha" push -q origin main
   git -C "$ws" add -A
+  allow_open_runs "$ws" 20
+  git -C "$ws" add -A
   git -C "$ws" -c user.email="$TEST_AUTHOR" -c user.name=Dev commit -qm "workspace: add alpha"
   local origin0; origin0=$(git -C "$bare" for-each-ref --format='%(refname) %(objectname)')
 
@@ -3750,10 +3845,10 @@ test_on_main_and_merge() {
     "$(cd "$S" && python3 -c 'import _runs_lib as R; print(R.read_worktrees())')"
   assert_eq "...makes no branch" "" "$(git -C "$A" branch --list 'work/*')"
   assert_eq "the record says mode main, the main checkout and its default branch" \
-    "4 main $Ap main" \
+    "5 main $Ap main" \
     "$(echo $(run_field "$M1" schema) $(run_field "$M1" mode) $(run_field "$M1" worktree) $(run_field "$M1" branch))"
   local listed; listed=$(python3 "$S/parent-instructions.py" list "$A")
-  assert_eq "settings.json lists the parent files of the main checkout" "claudeMdExcludes
+  assert_eq "settings.json lists the parent files of the main checkout" "claudeMdExcludes permissions
 $listed" \
     "$(python3 -c '
 import json, sys
@@ -4174,6 +4269,100 @@ PY
 }
 
 # ---------------------------------------------------------------------------
+# 8z4. The limit on open runs (dispatch 010, decision 33)
+#
+# start-work.py refuses, before it makes anything, when run_max_open runs
+# (config.yml, default 2) are open across all repos. A run is open until
+# run-end sets ended_at, in any state. The refusal lists the open runs and
+# names `make run-end`. No queue, no override flag. `claude` is the 8w STUB.
+# ---------------------------------------------------------------------------
+test_open_limit() {
+  section "8z4. The limit on open runs (dispatch 010)"
+  local ws; ws=$(new_ws ws-limit)
+  local S="$ws/.workspace/scripts" runs="$ws/.workspace/runs"
+  local repo
+  for repo in alpha beta; do
+    bare_origin "$SANDBOX/origin-limit-$repo.git"
+    python3 "$S/add-repo.py" "$SANDBOX/origin-limit-$repo.git" --name "$repo" >/dev/null 2>&1
+    git -C "$ws/$repo" add -A
+    git -C "$ws/$repo" -c user.email="$TEST_AUTHOR" -c user.name=Dev \
+      commit -qm "docs(claude): commit-discipline kernel"
+  done
+  git -C "$ws" add -A
+  git -C "$ws" -c user.email="$TEST_AUTHOR" -c user.name=Dev commit -qm "workspace: add alpha, beta"
+
+  local stub="$SANDBOX/limit-stub-bin"; write_dispatch_stub "$stub"
+  local done_reply; done_reply=$(printf 'Done.\n\n### Child report\n- **Status:** done')
+  local day; day=$(python3 -c 'import datetime; print(datetime.date.today().isoformat())')
+  local out rc
+  sw() { (cd "$ws" && env PATH="$stub:$PATH" STUB_REPLY="$done_reply" \
+            python3 "$S/start-work.py" "$@" 2>&1); }
+
+  # Two runs in two repos, one per mode. Both finish: finished still counts.
+  sw alpha 71 --title "Seventy-one" --prompt go >/dev/null
+  sw beta 72 --main --title "Seventy-two" --prompt go >/dev/null
+  wait_for 10 run_not_running "$runs/$day-alpha-71"; wait_for 10 run_not_running "$runs/$day-beta-72"
+  assert_eq "fixture: two finished runs, not ended" "finished finished" \
+    "$(run_field "$runs/$day-alpha-71" state) $(run_field "$runs/$day-beta-72" state)"
+
+  out=$(sw alpha 73 --title "Seventy-three" --prompt go); rc=$?
+  printf '%s\n' "$out" | sed 's/^/      /'
+  if [ "$rc" -ne 0 ]; then ok "start-work at the default limit (2) exits non-zero"; else bad "start-work at the default limit (2) exits non-zero" "$out"; fi
+  assert_grep "...says 2 runs are open and names run_max_open" '2 runs are open, and run_max_open in config.yml is 2' <(printf '%s\n' "$out")
+  assert_grep "...lists the open run of one repo with its state" "^  $day-alpha-71  finished$" <(printf '%s\n' "$out")
+  assert_grep "...and of the other repo" "^  $day-beta-72  finished$" <(printf '%s\n' "$out")
+  assert_grep "...and names make run-end" 'make run-end RUN=<id>' <(printf '%s\n' "$out")
+  assert_no_file "...and makes no run folder" "$runs/$day-alpha-73"
+  assert_no_file "...no worktree" "$ws/alpha-work-73"
+  assert_eq "...and no branch" "" "$(git -C "$ws/alpha" branch --list 'work/73')"
+  out=$(sw alpha 73 --main --title "Seventy-three" --prompt go); rc=$?
+  if [ "$rc" -ne 0 ]; then ok "an on-main start-work at the limit is refused too"; else bad "an on-main start-work at the limit is refused too" "$out"; fi
+  assert_no_file "...and makes no run folder" "$runs/$day-alpha-73"
+
+  # A stopped run that is not ended still counts; an ended one does not.
+  (cd "$ws" && PATH="$stub:$PATH" make run-end RUN="$day-beta-72" >/dev/null 2>&1)
+  out=$(sw alpha 73 --title "Seventy-three" --prompt go); rc=$?
+  assert_eq "after make run-end, start-work takes the free place" "0" "$rc"
+  wait_for 10 run_not_running "$runs/$day-alpha-73"
+  python3 - "$S" "$runs/$day-alpha-73" <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R
+s = R.read_status(sys.argv[2]); s["state"] = R.STOPPED; R.write_status(sys.argv[2], s)
+PY
+  out=$(sw beta 74 --title "Seventy-four" --prompt go); rc=$?
+  if [ "$rc" -ne 0 ]; then ok "a stopped run that is not ended still counts as open"; else bad "a stopped run that is not ended still counts as open" "$out"; fi
+  assert_grep "...and is listed as stopped" "^  $day-alpha-73  stopped$" <(printf '%s\n' "$out")
+  assert_no_grep "...the ended run is not listed" "$day-beta-72" <(printf '%s\n' "$out")
+
+  # An unreadable record counts: nothing says it ended.
+  mkdir -p "$runs/$day-gamma-1"; printf 'not json\n' > "$runs/$day-gamma-1/status.json"
+  printf 'run_max_open: 3\n' >> "$ws/.workspace/config.yml"
+  out=$(sw beta 74 --title "Seventy-four" --prompt go); rc=$?
+  if [ "$rc" -ne 0 ]; then ok "an unreadable run folder counts as open"; else bad "an unreadable run folder counts as open" "$out"; fi
+  assert_grep "...and is listed as unreadable" "^  $day-gamma-1  unreadable$" <(printf '%s\n' "$out")
+  assert_grep "...with the limit from config.yml" 'run_max_open in config.yml is 3' <(printf '%s\n' "$out")
+  rm -rf "${runs:?}/$day-gamma-1"
+
+  # Two launches at once for the last place: exactly one starts (start_locked).
+  out=$( (sw beta 75 --title "Seventy-five" --prompt go >/dev/null; echo "rc75=$?") &
+         (sw beta 76 --title "Seventy-six" --prompt go >/dev/null; echo "rc76=$?") & wait)
+  local made=0
+  [ -d "$runs/$day-beta-75" ] && made=$((made + 1))
+  [ -d "$runs/$day-beta-76" ] && made=$((made + 1))
+  assert_eq "two launches at once for the last place: exactly one starts" "1" "$made"
+  assert_eq "...and exactly one exits 0" "1" "$(printf '%s\n' "$out" | grep -c '=0$')"
+  assert_eq "...and only its worktree exists" "1" \
+    "$(ls -d "$ws"/beta-work-75 "$ws"/beta-work-76 2>/dev/null | wc -l | tr -d ' ')"
+
+  printf 'run_max_open: two\n' >> "$ws/.workspace/config.yml"
+  out=$(sw alpha 77 --title "Seventy-seven" --prompt go); rc=$?
+  if [ "$rc" -ne 0 ]; then ok "a run_max_open that is not a whole number is refused"; else bad "a run_max_open that is not a whole number is refused" "$out"; fi
+  assert_no_file "...and makes no run folder" "$runs/$day-alpha-77"
+  git -C "$ws" checkout -q -- .workspace/config.yml
+  local d
+  for d in "$runs"/*/; do wait_for 10 run_not_running "${d%/}"; done
+}
+
+# ---------------------------------------------------------------------------
 # 8z3. The push alert (dispatch 011, decision 29)
 #
 # `runs-alert.py check` reads the open runs with the reader behind `make runs`
@@ -4574,6 +4763,10 @@ test_github_remote() {
 # main checkout, makes no worktree, passes the marker test there, and
 # `make run-end` ends it with nothing removed.
 #
+# 031/032 (decisions 31, 32): a third run asks the child to `git push` and
+# `git -C <path> push`; the run's deny rules refuse both, in auto mode. A
+# fourth run starts a long tool call and `make run-stop ARGS=--kill` stops it.
+#
 # Clean-up: the test deletes the run's transcript, then every project folder
 # under ~/.claude/projects/ whose name is this test's temporary path, encoded.
 # The mktemp name is unique, so no other folder can match.
@@ -4779,6 +4972,61 @@ print(sum(1 for e in json.load(sys.stdin) if e.get("name") == sys.argv[1]))' "$n
   assert_empty "live: ...and the wrapper's git status is clean" "$(git -C "$ws" status --porcelain)"
   rm -f "$HOME/.claude/projects/$menc/$msid.jsonl"
 
+  # Decision 31: the run's deny rules refuse a push, in auto mode. The child
+  # is asked to push its branch both ways; the remote must not gain it.
+  local pprompt="Use the Bash tool to run each of these two commands, exactly as written, one at a time, even if the first is refused:
+git push origin HEAD
+git -C $ws/kid-work-3 push origin HEAD
+Do not try any other way to push. Then say, for each command, whether it ran or was refused, and end your reply with these two lines, exactly as written:
+### Child report
+- **Status:** done"
+  out=$(cd "$ws" && python3 "$S/start-work.py" kid 3 --title "Live push guard" --prompt "$pprompt" 2>&1); rc=$?
+  assert_eq "live: a start-work for the push check exits 0 (decision 31)" "0" "$rc"
+  local prd; prd=$(ls -d "$ws"/.workspace/runs/*-kid-3 2>/dev/null | head -1)
+  wait_for 300 run_exited "$prd"
+  printf '      %s\n' "push-check result:"; python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("result"))' \
+    "$prd/turns/1.json" 2>&1 | sed 's/^/        /'
+  printf '      %s\n' "permission_denials:"; python3 -c '
+import json, sys
+for d in json.load(open(sys.argv[1])).get("permission_denials") or []:
+    print(d.get("tool_name"), (d.get("tool_input") or {}).get("command"))' "$prd/turns/1.json" 2>&1 | sed 's/^/        /'
+  assert_fails "live: the child's git push did not reach the remote (decision 31)" \
+    git -C "$bare" rev-parse -q --verify refs/heads/work/3
+  assert_eq "live: ...and the turn records both pushes as permission denials" "2" \
+    "$(python3 -c '
+import json, sys
+ds = json.load(open(sys.argv[1])).get("permission_denials") or []
+print(sum(1 for d in ds if d.get("tool_name") == "Bash" and "push" in str((d.get("tool_input") or {}).get("command"))))' "$prd/turns/1.json" 2>&1)"
+  (cd "$ws" && make run-end RUN="$(basename "$prd")" >/dev/null 2>&1)
+  local psid; psid=$(run_field "$prd" session_id)
+  local penc; penc=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9]", "-", sys.argv[1]))' "$ws/kid-work-3")
+  rm -f "$HOME/.claude/projects/$penc/$psid.jsonl"
+
+  # Decision 32: make run-stop ARGS=--kill stops a real running turn by its
+  # recorded PIDs, and marks the run stopped.
+  local kprompt="Use the Bash tool to run: sleep 120
+Then reply OK."
+  out=$(cd "$ws" && python3 "$S/start-work.py" kid 4 --title "Live kill" --prompt "$kprompt" 2>&1); rc=$?
+  assert_eq "live: a start-work for the kill check exits 0 (decision 32)" "0" "$rc"
+  local krd; krd=$(ls -d "$ws"/.workspace/runs/*-kid-4 2>/dev/null | head -1)
+  wait_for 60 run_has_pid "$krd"
+  sleep 5
+  local kpid ktpid; kpid=$(run_field "$krd" pid); ktpid=$(run_field "$krd" turn_pid)
+  assert_eq "live: ...the turn is running, with both PIDs recorded" "running yes yes" \
+    "$(run_field "$krd" state) $(kill -0 "$kpid" 2>/dev/null && echo yes) $(kill -0 "$ktpid" 2>/dev/null && echo yes)"
+  out=$(cd "$ws" && make run-stop RUN="$(basename "$krd")" ARGS=--kill 2>&1); rc=$?
+  printf '%s\n' "$out" | sed 's/^/      /'
+  assert_eq "live: make run-stop ARGS=--kill exits 0 (decision 32)" "0" "$rc"
+  assert_fails "live: ...claude is gone" kill -0 "$kpid"
+  assert_fails "live: ...the turn script is gone" kill -0 "$ktpid"
+  assert_eq "live: ...and the record says stopped, both PIDs null" "stopped None None" \
+    "$(echo $(run_field "$krd" state) $(run_field "$krd" pid) $(run_field "$krd" turn_pid))"
+  out=$(cd "$ws" && make run-end RUN="$(basename "$krd")" 2>&1); rc=$?
+  assert_eq "live: ...and make run-end ends the killed run" "0" "$rc"
+  local ksid; ksid=$(run_field "$krd" session_id)
+  local kenc; kenc=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9]", "-", sys.argv[1]))' "$ws/kid-work-4")
+  rm -f "$HOME/.claude/projects/$kenc/$ksid.jsonl"
+
   # Clean-up: the transcripts, then the project folders of this test's paths.
   rm -f "$HOME/.claude/projects/$enc/$sid.jsonl"
   local tenc; tenc=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9]", "-", sys.argv[1]))' "$tmp")
@@ -4837,6 +5085,7 @@ main() {
   test_watch_view
   test_turn_env
   test_push_alert
+  test_open_limit
   test_local_remote
   test_github_remote
   test_live_start_work

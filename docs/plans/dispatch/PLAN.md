@@ -163,7 +163,7 @@ canonical status lives in their own files, not here.
 | # | Task | Status |
 |---|---|---|
 | 009 | question: do Claude Code's built-in background sessions already do part of work start? | done — decision 14 |
-| 010 | need: a cap on how many child sessions the leader runs at once — place in build order not yet decided; decision 14 does not settle it | todo |
+| 010 | need: a cap on how many child sessions the leader runs at once — decided and built 2026-11-30 (decision 33, suite `8z4`): `run_max_open`, default 2 | done |
 | `dogfood` [`12`](../dogfood/12-worktree-membership.md) | the long-lived bare-clone worktree verb — not built now (decision 18); work start has its own verb, `002` step 1 | see `12` |
 | `dogfood` [`25`](../dogfood/25-worktree-divergence-is-invisible-debt.md) | divergence measurement, phase 1 only | see `25` |
 | `dogfood` [`32`](../dogfood/32-child-sessions-skip-parent-instructions.md) | child sessions skip the instruction files above them: the lister, and the untracked settings for user-opened tabs | see `32` |
@@ -386,6 +386,12 @@ default, and what the leader does at the cap. The decision is written into
 `001`-`006`.
 
 **Out:** no code and no design decisions in this task.
+
+**Decided and built (owner, 2026-11-30; dispatch-105):** decision 33. The
+cap is `run_max_open` in `config.yml`, default 2. It counts every run that
+is not ended, across all repos. At the cap, `start-work` refuses and names
+`make run-end`; there is no queue. The build was folded into `start-work`
+(suite `8z4`). Done.
 
 ### 011 — need: a periodic agent status dashboard
 
@@ -759,7 +765,7 @@ Contents:
 | File | Written by | Holds |
 |---|---|---|
 | `status.json` | launch (`002`), then the turn script only (`002`, `003`; decision 22) | the record — schema below |
-| `settings.json` | launch (`002`) | the `--settings` file: `claudeMdExcludes` only, no hooks (decision 22). Every turn passes it (decision 12) |
+| `settings.json` | launch (`002`) | the `--settings` file: `claudeMdExcludes`, and `permissions.deny` against a push or a PR merge (decision 31); no hooks (decision 22). Every turn passes it (decision 12) |
 | `turns/<n>.prompt.md` | launch, reply (`004`) | the prompt for turn `n`: the brief for turn 1, a reply after that |
 | `turns/<n>.json` | turn script | stdout of `claude -p --output-format json` for turn `n` |
 | `turns/<n>.stderr` | turn script | stderr of turn `n` |
@@ -778,7 +784,7 @@ fixed.
 
 | Field | Set | Meaning |
 |---|---|---|
-| `schema` | at launch | schema version, `4` since `013`. Version 2 (`hook_turn`, `hook_at`) was withdrawn by decision 22 before any workspace ran it, and is not reused. A version 1 record reads as version 4 with `ended_at: null` and `mode: branch`; a version 3 record reads as version 4 with `mode: branch` |
+| `schema` | at launch | schema version, `5` since decision 32. Version 2 (`hook_turn`, `hook_at`) was withdrawn by decision 22 before any workspace ran it, and is not reused. A version 1 record reads as version 5 with `ended_at: null` and `mode: branch`; a version 3 record reads as version 5 with `mode: branch`; versions 1, 3 and 4 read with `turn_pid: null` |
 | `repo`, `task` | at launch | target repo name in `repos.yml`, task ID in its task system |
 | `title` | at launch | the task title, once (`011` gap 3) |
 | `worktree`, `branch` | at launch | absolute path of the folder the child runs in, and its branch: the worktree and `work/<task>`, or, on-main, the main checkout and its default branch (`013`) |
@@ -792,6 +798,7 @@ fixed.
 | `started_at`, `updated_at` | at launch; every write | ISO 8601 times |
 | `ended_at` | run end (`005`) | ISO 8601 time the run ended; `null` while it is open (decision 24) |
 | `mode` | at launch | `branch` (the default, decision 27) or `main` (`--main`; decision 26; `013`) |
+| `turn_pid` | turn start; `null` at exit | PID of the live turn's turn script, `run-turn.py`; `make run-stop ARGS=--kill` stops it and `pid` (decision 32) |
 
 States:
 
@@ -1855,6 +1862,72 @@ Settled by the user on 2026-10-22 unless marked. One line each.
     - **Not covered:** a command-line variable that no target reads (for
       example `make start-work FOO=1`) still reaches the child. No verb
       documents one.
+31. **A child cannot push or merge a pull request** (owner, 2026-11-30;
+    dispatch hardening). The run's `settings.json` gains `permissions.deny`
+    (`_instructions_lib.RUN_DENY`): `Bash(git push)`, `Bash(git push *)`,
+    `Bash(git -C * push)`, `Bash(git -C * push *)`, `Bash(gh pr merge)`
+    and `Bash(gh pr merge *)`. Each form is listed bare and with
+    arguments. *Built 2026-11-30 (suite `8s`, `8u`; live section `11`).*
+    - **Why:** the push and the merge are the owner's gate (decisions 3,
+      25). Before this, only auto mode's classifier stood between a child
+      and `git push`.
+    - **No merge rule is needed for a branch run.** Checked on git 2.50.1:
+      in a branch run's worktree, `git checkout main`, `git switch main`,
+      `git branch -f main` and `git push . HEAD:main` all fail, because
+      `main` is checked out in the main checkout. An on-main run commits
+      on `main` by design (decision 26); its gate is the push.
+    - **These rules are a guard, not a sandbox.** They match the command
+      text. A push from a script, a git alias, `env git push`, or any other
+      program is not stopped. So is a move of `main` with
+      `--ignore-other-worktrees` or `git update-ref`. The owner's review
+      stays the real gate.
+    - **Only new runs.** The launch writes `settings.json` once; a run
+      started before this change keeps its old file.
+    - **Live test** (2.1.332, 2026-11-30, section `11`): a child in auto
+      mode was told to run `git push origin HEAD` and
+      `git -C <worktree> push origin HEAD`. Both were refused and listed in
+      the turn's `permission_denials`; the remote gained no branch. The
+      test cannot tell the deny rule from auto mode's classifier; the rule
+      is what makes the refusal certain.
+32. **`make run-stop ARGS=--kill` stops a runaway run, by its recorded
+    PIDs** (owner, 2026-11-30; dispatch hardening). Schema 5 adds
+    `turn_pid`: the turn script writes its own PID beside claude's `pid`
+    at each turn start, and nulls both at the exit. *Built 2026-11-30
+    (suite `8r`, `8x`; live section `11`).*
+    - **What it does:** under the run's lock, SIGTERM to each live
+      recorded process (the turn script passes it on to claude and records
+      exit 143). After `--wait` seconds (default 10), SIGKILL to any that
+      live. Then it writes `stopped` with both PIDs null
+      (`_runs_lib.mark_killed`).
+    - **Only the run's own processes.** The PIDs come from `status.json`,
+      never from a name pattern. A command-line check
+      (`_runs_reader.recorded_processes`) only guards against a reused
+      PID: the turn script's must be `run-turn.py --run <id>`, claude's
+      must hold the session ID. Processes the child started (a test run, a
+      build) are not signalled; on SIGKILL they may outlive claude.
+    - **Edge cases:** with no recorded process alive, `--kill` does what
+      `run-stop` does without it (clear a MISMATCH). A record from before
+      schema 5 has no `turn_pid`; only claude is signalled, and the turn
+      script records the exit. Without `--kill`, `run-stop` is unchanged.
+    - **Live test** (2.1.332, 2026-11-30, section `11`): a real turn in a
+      `sleep 120` tool call. `--kill` stopped both PIDs with SIGTERM; the
+      turn script recorded exit 143, and no `sleep` was left behind.
+33. **At most `run_max_open` runs are open at once** (owner, 2026-11-30;
+    dispatch-105; answers `010`). *Built 2026-11-30 (suite `8z4`).*
+    - **The key:** `run_max_open` in `config.yml`, beside
+      `run_age_limit_minutes`. Default 2, the interim rule's number.
+    - **Open:** any run with `ended_at` null, in any state (`running`,
+      `waiting`, `finished`, `stopped`), across all repos. A finished run
+      still counts: it still waits on the owner's review, and review
+      capacity is `010`'s main limit.
+    - **At the limit:** `start-work` refuses, in either mode, before it
+      makes anything. It lists the open runs with their states and names
+      `make run-end`. No queue, no override flag.
+    - **Built details, not choices:** a run folder with an unreadable
+      `status.json` counts as open, as decision 26 treats one. The check
+      and the new record are made under `start_locked`, so two launches
+      cannot both take the last place; branch mode now takes that lock
+      too.
 
 ## Open questions
 

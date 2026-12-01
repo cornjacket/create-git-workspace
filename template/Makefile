@@ -109,7 +109,8 @@ run-reply: ## send a reply as the run's next turn, in the background   RUN=<id> 
 # run-merge fast-forwards main to a finished branch run, ONLY when the owner
 # asks (decision 25); anything else goes back to the owner.
 # run-end removes the worktree (dirty refused, branch kept) and marks the run
-# ended; the folder stays. run-stop clears a MISMATCH and never kills anything.
+# ended; the folder stays. run-stop clears a MISMATCH and kills nothing; with
+# ARGS=--kill it stops a running run's recorded PIDs (decision 32).
 # runs-clean only lists unless ARGS="--yes".
 run-merge: ## owner asked: fast-forward main to a finished branch run (never pushes)   RUN=<id>
 	@test -n "$(RUN)" || { echo "usage: make run-merge RUN=<run-id>" >&2; exit 2; }
@@ -119,7 +120,7 @@ run-end: ## end a run: mark it ended; a branch run's worktree goes (branch kept)
 	@test -n "$(RUN)" || { echo "usage: make run-end RUN=<run-id>" >&2; exit 2; }
 	@python3 $(SCRIPTS)/run-end.py "$(RUN)"
 
-run-stop: ## clear a stuck MISMATCH run (running, no live process) to stopped   RUN=<id>
+run-stop: ## clear a stuck MISMATCH run to stopped; --kill stops a running run's own PIDs first   RUN=<id> ARGS="[--kill]"
 	@test -n "$(RUN)" || { echo "usage: make run-stop RUN=<run-id>" >&2; exit 2; }
 	@python3 $(SCRIPTS)/run-stop.py "$(RUN)" $(ARGS)
 

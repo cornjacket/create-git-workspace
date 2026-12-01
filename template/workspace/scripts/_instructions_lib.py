@@ -107,13 +107,29 @@ def parent_instruction_files(start, keep=(), home=None):
             if str(p) not in kept and str(p.resolve()) not in kept]
 
 
-def run_settings(excludes):
-    """The run's `--settings` object: `claudeMdExcludes` only.
+# The Bash commands a child must not run (`dispatch` decision 31). Pushing
+# and merging a pull request are the owner's gate (decisions 3, 25). Each
+# form is listed bare and with arguments: `git push` alone must match too.
+# THESE RULES ARE A GUARD, NOT A SANDBOX: a child that writes the push into
+# a script, or calls git through another program, is not stopped.
+RUN_DENY = (
+    "Bash(git push)",
+    "Bash(git push *)",
+    "Bash(git -C * push)",
+    "Bash(git -C * push *)",
+    "Bash(gh pr merge)",
+    "Bash(gh pr merge *)",
+)
 
-    No `hooks` key: the turn script sets each turn's end state, so the run
-    injects no hook (`dispatch` decision 22). The child's own hooks run as
-    they would without dispatch."""
-    return {"claudeMdExcludes": list(excludes)}
+
+def run_settings(excludes):
+    """The run's `--settings` object: `claudeMdExcludes` and `permissions.deny`.
+
+    The deny list is RUN_DENY (decision 31). No `hooks` key: the turn script
+    sets each turn's end state, so the run injects no hook (`dispatch`
+    decision 22). The child's own hooks run as they would without dispatch."""
+    return {"claudeMdExcludes": list(excludes),
+            "permissions": {"deny": list(RUN_DENY)}}
 
 
 def write_run_settings(rdir, start, keep=(), home=None):

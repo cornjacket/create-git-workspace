@@ -33,8 +33,10 @@ Both modes then make the same things:
   1. The run directory `.workspace/runs/<YYYY-MM-DD>-<repo>-<task>/`, with the
      prompt as `turns/1.prompt.md` (`001`).
   2. `settings.json`: the parent-instruction lister's `claudeMdExcludes`
-     for the folder the child runs in (decisions 10 and 12). No hooks: the
-     turn script sets each turn's end state (decision 22).
+     for the folder the child runs in (decisions 10 and 12), and
+     `permissions.deny` rules against a push or a PR merge (decision 31; a
+     guard, not a sandbox). No hooks: the turn script sets each turn's end
+     state (decision 22).
   3. A new UUID, written into `status.json` as the session ID before turn 1
      starts (decision 15). `status.json` records the `mode`; its `worktree`
      is the folder the child runs in (the main checkout, on-main).
@@ -50,7 +52,15 @@ THE TITLE IS GIVEN, NOT LOOKED UP (decision 20, runs-2). Child repos use
 different task systems, so the leader passes the task's title with `--title`.
 It is written once (`011` gap 3).
 
-Refusals, all before anything is made: a run directory that already exists,
+THE LIMIT ON OPEN RUNS (`010`, decision 33). At most `run_max_open` runs
+(config.yml, default 2) are open at once, across all repos. A run is open
+until `make run-end` ends it, in any state: `running`, `waiting`,
+`finished` or `stopped`. At the limit the launch refuses, lists the open
+runs, and names `make run-end`. There is no queue and no override flag. The
+check and the new record are made under the launch lock
+(`_runs_lib.start_locked`), so two launches cannot both take the last place.
+
+Refusals, all before anything is made: the open-run limit, a run directory that already exists,
 `claude` not on PATH, a bad repo name or task ID, a missing prompt or title,
 `--base` with `--main`, and the on-main refusals above.
 add-worktree.py then refuses an unregistered repo or an existing branch.
@@ -68,7 +78,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _runs_lib as R  # noqa: E402
 from _instructions_lib import InstructionsError, write_run_settings  # noqa: E402
 from _status_lib import (WORKSPACE_ROOT, StatusError, checkout_refusal,  # noqa: E402
-                         registered_checkout)
+                         load_config, registered_checkout)
 
 SCRIPTS = Path(__file__).resolve().parent
 BRANCH_PREFIX = "work/"
@@ -86,6 +96,32 @@ def find_worktree(rid):
 
 class Refused(Exception):
     """The launch was refused before the run's status.json was written."""
+
+
+def max_open():
+    """`run_max_open` from config.yml, else its default (decision 33)."""
+    try:
+        cfg = load_config()
+        return R.watch_settings(cfg, R.LIMIT_CONFIG)["run_max_open"]
+    except (StatusError, R.RunStatusError, OSError) as e:
+        raise Refused(f"{e}. Nothing was made.") from None
+
+
+def check_open_limit(limit):
+    """Refuse at the open-run limit (`010`, decision 33). Call under
+    `start_locked`, before anything is made."""
+    try:
+        runs = R.open_runs()
+    except (R.RunStatusError, OSError) as e:
+        raise Refused(f"cannot count the open runs: {e}. Nothing was made.") from None
+    if len(runs) < limit:
+        return
+    shown = "\n".join(f"  {rid}  {state}" for rid, state in runs)
+    raise Refused(
+        f"{len(runs)} runs are open, and run_max_open in config.yml is {limit}. "
+        f"A run is open until it ends, in any state. The open runs:\n{shown}\n"
+        "End one with `make run-end RUN=<id>` (merge it first if the owner "
+        "asks), then start this one. Nothing was made.")
 
 
 def make_worktree(a, rid):
@@ -124,7 +160,25 @@ def write_run(a, rdir, prompt, folder, branch, mode, cleanup_hint):
     return session_id
 
 
-def start_on_main(a, rid, rdir, prompt):
+def start_branch(a, rid, rdir, prompt, limit):
+    """Branch mode: the limit check, the worktree and the record, under the
+    launch lock (decision 33). An unknown repo is refused before the lock,
+    so a refusal makes no `.workspace/runs/` folder."""
+    try:
+        registered_checkout(a.repo)
+    except StatusError as e:
+        raise Refused(f"{e}. Nothing was made.") from None
+    with R.start_locked():
+        check_open_limit(limit)
+        folder, branch, entry_name = make_worktree(a, rid)
+        session_id = write_run(
+            a, rdir, prompt, folder, branch, R.MODE_BRANCH,
+            f"The worktree stays. Remove it with: "
+            f"make remove-worktree ARGS=\"{entry_name}\"")
+    return folder, branch, session_id
+
+
+def start_on_main(a, rid, rdir, prompt, limit):
     """On-main mode: checks and the record under the launch lock (decision 26)."""
     try:
         folder, branch = registered_checkout(a.repo)
@@ -136,6 +190,7 @@ def start_on_main(a, rid, rdir, prompt):
                       "default branch. Nothing was made.")
     folder = folder.resolve()
     with R.start_locked():
+        check_open_limit(limit)
         try:
             hits, unreadable = R.open_main_runs(a.repo)
         except R.RunStatusError as e:
@@ -207,14 +262,11 @@ def main(argv=None):
 
     # --- the folder the child runs in, and the record ---
     try:
+        limit = max_open()
         if not a.main:
-            folder, branch, entry_name = make_worktree(a, rid)
-            session_id = write_run(
-                a, rdir, prompt, folder, branch, R.MODE_BRANCH,
-                f"The worktree stays. Remove it with: "
-                f"make remove-worktree ARGS=\"{entry_name}\"")
+            folder, branch, session_id = start_branch(a, rid, rdir, prompt, limit)
         else:
-            folder, branch, session_id = start_on_main(a, rid, rdir, prompt)
+            folder, branch, session_id = start_on_main(a, rid, rdir, prompt, limit)
     except Refused as e:
         sys.exit(f"start-work: {e}")
 
