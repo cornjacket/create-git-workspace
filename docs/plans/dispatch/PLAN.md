@@ -54,29 +54,30 @@ fast-forward only (decision 25; `013`).
 _Rewritten wholesale by `/wrap` at the end of each session — state, not a log.
 Never append a new dated entry; overwrite._
 
-- **current task** — `011` part 2, the push alert, built 2026-11-30 on
-  branch `work/011-alert` (suite `8z3`); not merged, not closed, not
-  installed on any machine. `runs-alert.py` checks the open runs through
-  `read_runs(live=False)`, keeps `.workspace/runs/.alert-seen.json`, and
-  notifies with `osascript`. `make runs-alert-install` / `-remove` write
-  and load one `launchd` plist per workspace with `launchctl bootstrap` /
-  `bootout`. New config key `run_alert_interval_seconds` (180).
-- **earlier** — `013`'s clean turn environment (decision 30, suite
-  `8z2`). `011` part 1, the watch view (`8z`; decision 28). `013` (`8y`;
-  decisions 25-27). `005` (`8x`) and `004` (`8w`), all 2026-11-30. `003`
-  rebuilt 2026-11-29 under decision 22 (`8v`). `002` steps 1-5
-  (`8s`-`8u`), decision 20's machine-local worktree list, and `001`
-  (`8r`), all 2026-11-28.
-- **next concrete step** — the leader reviews and merges the branch, then
-  asks the owner whether to run `make runs-alert-install` on this
-  machine. The workspace leader's rules must drop `--branch`: it is now
-  refused (the leader's change, not this repo's; `013` done-when 8).
-  `011` gap 5 (the leader's status file) is still open. `25` phase 1 has
-  no measure yet. Reading `keep` from `config.yml` waits on `dogfood` `32`
-  open question 3.
+**Frozen 2026-11-30** (owner, dispatch-106). `dispatch` stops at what is
+built; product work comes next. `006`, `007`, `008` and `012` are deferred
+until real use shows a need. Only small fixes for safety gaps found in use
+are allowed.
+
+- **current task** — none. The last build, 2026-11-30 on branch
+  `work/dispatch-hardening`, closed three safety gaps: a child cannot push
+  (decision 31), `make run-stop ARGS=--kill` stops a runaway run (decision
+  32, schema 5), and `start-work` refuses at `run_max_open` open runs
+  (decision 33, `010`). The reply-format rule names each approved action
+  (decision 34). `002`-`005`, `010`, `011` and `013` are done.
+- **next concrete step** — the leader reviews and merges the branch. The
+  push alert is still not installed on any machine; installing it is the
+  owner's call. The workspace leader's rules must drop `--branch` (the
+  leader's change, not this repo's; `013` done-when 8) and its interim cap
+  rule, now built as `run_max_open`.
 - **files mid-edit** — none.
 - **uncommitted / unpushed** — none uncommitted; not pushed.
-- **open questions** — see **Open questions**; 13 is answered (decision 30).
+- **deferred loose ends** — `011` gap 5 (the leader's status file); `25`
+  phase 1 has no measure yet; reading `keep` from `config.yml` waits on
+  `dogfood` `32` open question 3.
+- **open questions** — see **Open questions**; 9, 11 and 13 are answered.
+  2 stays partly open (whether auto mode alone is enough); the freeze does
+  not need it.
 
 ## Why
 
@@ -154,9 +155,10 @@ work-start worktree is that field made real.
 In build order.
 
 `009` is done (decision 14), and `001`-`004` were revised to match it on
-2026-11-28. `001` is done (2026-11-28). `002`, `003`, `004` and `005` are
-built; `011`'s watch view (decisions 21, 28) and push alert (decision 29)
-are built, not closed. The three pulled-in
+2026-11-28. `001` is done (2026-11-28). `002`, `003`, `004`, `005`, `011`
+and `013` were closed on 2026-11-30 (owner, dispatch-106), and `010` was
+built and closed the same day (decision 33). `006`, `007`, `008` and `012`
+are deferred: the plan is frozen (see **Where I left off**). The three pulled-in
 tasks gate `002` (`12`, `32`) and `005` (`12`, `25`). Their
 canonical status lives in their own files, not here.
 
@@ -168,12 +170,12 @@ canonical status lives in their own files, not here.
 | `dogfood` [`25`](../dogfood/25-worktree-divergence-is-invisible-debt.md) | divergence measurement, phase 1 only | see `25` |
 | `dogfood` [`32`](../dogfood/32-child-sessions-skip-parent-instructions.md) | child sessions skip the instruction files above them: the lister, and the untracked settings for user-opened tabs | see `32` |
 | 001 | the run directory and its `status.json` schema — schema in `template/workspace/scripts/_runs_lib.py` | done |
-| 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — steps 1-5 built 2026-11-28 (suite `8s`-`8u`, live section `11`); worktrees moved to the machine-local list the same day (decision 20); done-when 7's resume half passed 2026-11-30 through `004`'s reply verb | built, not closed |
-| 003 | the end-of-turn state, set by the turn script — decision 22 dropped the `Stop` hook built 2026-11-28; rebuilt in `run-turn.py` 2026-11-29 (suite `8v`, live section `11`); implements decision 17 | built, not closed |
-| 004 | status, questions, and replies: `status.json` as the record, `claude agents` as the live view — built 2026-11-30 (suite `8w`, live section `11`); settles open question 12 (decision 23) | built, not closed |
-| 011 | need: a periodic, read-only status dashboard for the leader and its children — on `004`'s reader (decision 21): a watch view and a push alert. Watch view built 2026-11-30 (suite `8z`): `make runs ARGS=--watch`, age flags, token counts (decision 28). Push alert built 2026-11-30 (suite `8z3`): `runs-alert.py`, `make runs-alert-install` / `-remove`, `launchd` + `osascript` (decision 29); not installed on any machine | built, not closed |
-| 005 | end of run: branch for review, worktree removal after merge — built 2026-11-30 under decision 24 (suite `8x`, live section `11`): `make run-end`, `make run-stop`, `make runs-clean`, ended runs hidden from `make runs`; `25`'s divergence measure left as a note. Merging moved to `013` (decision 25) | built, not closed |
-| 013 | on-main mode, and the merge on request — built 2026-11-30 under decisions 25 and 26 (suite `8y`, live section `11`); default swapped the same day under decision 27: branch mode by default, `start-work --main` opts in to on-main; `make run-merge`, fast-forward only; schema 4. `--branch` alias removed and merge-6 confirmed 2026-11-30. A turn starts without the leader's `make` variables (decision 30, suite `8z2`), and `start-work` names `make run-end` as the closing step, 2026-11-30 | built, not closed |
+| 002 | the launch: worktree, background `claude -p --session-id`, run directory, turn script — steps 1-5 built 2026-11-28 (suite `8s`-`8u`, live section `11`); worktrees moved to the machine-local list the same day (decision 20); done-when 7's resume half passed 2026-11-30 through `004`'s reply verb | done — closed 2026-11-30 (dispatch-106) |
+| 003 | the end-of-turn state, set by the turn script — decision 22 dropped the `Stop` hook built 2026-11-28; rebuilt in `run-turn.py` 2026-11-29 (suite `8v`, live section `11`); implements decision 17 | done — closed 2026-11-30 (dispatch-106) |
+| 004 | status, questions, and replies: `status.json` as the record, `claude agents` as the live view — built 2026-11-30 (suite `8w`, live section `11`); settles open question 12 (decision 23) | done — closed 2026-11-30 (dispatch-106) |
+| 011 | need: a periodic, read-only status dashboard for the leader and its children — on `004`'s reader (decision 21): a watch view and a push alert. Watch view built 2026-11-30 (suite `8z`): `make runs ARGS=--watch`, age flags, token counts (decision 28). Push alert built 2026-11-30 (suite `8z3`): `runs-alert.py`, `make runs-alert-install` / `-remove`, `launchd` + `osascript` (decision 29); not installed on any machine | done — closed 2026-11-30 (dispatch-106) |
+| 005 | end of run: branch for review, worktree removal after merge — built 2026-11-30 under decision 24 (suite `8x`, live section `11`): `make run-end`, `make run-stop`, `make runs-clean`, ended runs hidden from `make runs`; `25`'s divergence measure left as a note. Merging moved to `013` (decision 25) | done — closed 2026-11-30 (dispatch-106) |
+| 013 | on-main mode, and the merge on request — built 2026-11-30 under decisions 25 and 26 (suite `8y`, live section `11`); default swapped the same day under decision 27: branch mode by default, `start-work --main` opts in to on-main; `make run-merge`, fast-forward only; schema 4. `--branch` alias removed and merge-6 confirmed 2026-11-30. A turn starts without the leader's `make` variables (decision 30, suite `8z2`), and `start-work` names `make run-end` as the closing step, 2026-11-30 | done — closed 2026-11-30 (dispatch-106) |
 | 006 | the leader skill gains work start | todo |
 | 007 | acceptance tests | todo |
 | 012 | need: a lean `CLAUDE.md` in every workspace once `dispatch` and the `proposals` leader skill ship — the interim leader rules leave it | todo |
@@ -1361,6 +1363,10 @@ Then it runs `git merge --ff-only work/<task>` in the main checkout. It never
 rebases, never resolves a conflict, never makes a merge commit, and never
 pushes. It does not end the run; the leader runs `make run-end` next.
 
+When two branch runs in one repo finish, the second cannot fast-forward
+after the first is merged. The leader asks that child, with
+`make run-reply`, to rebase onto `main`, then merges it. No code does this.
+
 **merge-6 (added here; confirmed by the owner 2026-11-30).** The brief's refusal list did not
 name a running on-main run of the same repo. A merge then moves `HEAD` under
 a child that is editing the checkout, which a clean-tree check cannot catch
@@ -2020,7 +2026,12 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
    | b | Work start uses `claude -p` in the background, which needs no trust, and resumes with `-p -r` for questions | Loses `--bg`'s `agents` / `attach` / `logs` handling; every resume must repeat `--settings` |
    | c | A fixed set of long-lived worktree folders, trusted once and reused | Changes `12`'s short-lived worktree model and decision 8's "create per task" |
    | d | Write `hasTrustDialogAccepted` into `~/.claude.json` | Undocumented; bypasses a safety prompt; races with running sessions that rewrite the file. **The leader advises against it** |
-9. **How does the leader know a background `-p` run's state?** No
+9. ~~How does the leader know a background `-p` run's state?~~
+   **Answered by decisions 14 and 22, built in `001`-`004`:** the record is
+   the run's `status.json`, written by the turn script at each turn's start
+   and exit (exit code, result file, state; `run-turn.py`), and
+   `claude agents --json` is the live view only (`_runs_reader.py`,
+   `make runs`). Original question: No
    `claude agents` lists it (decision 13). Candidates include the process ID,
    its exit status, and output redirected into the run directory. Not decided.
    Feeds `001`'s `status.json` and `004`'s `make runs`. **Answered in part**
@@ -2052,7 +2063,11 @@ deleting it. Numbers in brackets are the leader proposal's original numbers.
     It is the owner's call on decision 4; nothing technical blocks either.
     **Answered by decision 22** (owner, 2026-11-29): drop the hook. The turn
     script reads the `result` text and applies decision 17.
-11. **How does a `-p` launch yield its session ID?** Candidates: `-p` with
+11. ~~How does a `-p` launch yield its session ID?~~ **Answered by
+    decision 15, built in `002`:** the leader chooses it. `start-work.py`
+    writes a new UUID into `status.json` before turn 1, and the turn script
+    passes it as `--session-id` (`-r` on a reply). Original question:
+    Candidates: `-p` with
     `--session-id <uuid>` chosen by the leader (refused only by `--bg` so far),
     or the ID read from `--output-format json`. Unchecked on 2.1.327.
     **Answered** (`009`, 2.1.332): `-p --session-id <uuid>` works, and
