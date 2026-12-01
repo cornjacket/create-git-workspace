@@ -26,6 +26,9 @@ record and the live view disagree. It reports the disagreement instead:
   * MISMATCH: the record says `running`, but no live entry matches and the
     record's PID is not a live `claude` process. Only a turn script killed
     with SIGKILL (or a crashed machine) leaves this (decision 22).
+  * THROTTLED (decision 35): `throttled_until` is the reset time, and
+    `limit_reset` turns true once it has passed. The reader never resumes a
+    run; `make run-reply` does.
   * STARTING: the record says `running` with no PID yet, and it was written
     less than STARTING_GRACE seconds ago. The launch and a reply write
     `running` just before the turn script starts and records the PID, so a
@@ -138,6 +141,21 @@ def format_age(seconds):
     return f"{seconds}s"
 
 
+def format_until(iso, now=None):
+    """A `throttled_until` value for people, in local time.
+
+    `17:00` on the same local day as `now`, `Dec 03 17:00` in the same
+    year, else `2027-01-02 17:00`; `unknown` for None (the limit message
+    gave no reset time, decision 35)."""
+    if iso is None:
+        return "unknown"
+    at = datetime.fromisoformat(iso).astimezone()
+    today = (now or datetime.now(timezone.utc)).astimezone().date()
+    if at.date() == today:
+        return at.strftime("%H:%M")
+    return at.strftime("%b %d %H:%M" if at.year == today.year else "%Y-%m-%d %H:%M")
+
+
 def view_run(rdir, entries, live_error=None, now=None):
     """The view of one run directory: a dict (see `to_json` for the keys).
 
@@ -148,7 +166,8 @@ def view_run(rdir, entries, live_error=None, now=None):
     v = {"id": rdir.name, "dir": str(rdir), "status": None, "error": None,
          "age_seconds": None, "live": None, "running_now": False,
          "mismatch": False, "starting": False, "note": None,
-         "ended": False, "ended_at": None}
+         "ended": False, "ended_at": None,
+         "throttled_until": None, "limit_reset": False}
     try:
         status = R.read_status(rdir)
     except FileNotFoundError:
@@ -162,6 +181,10 @@ def view_run(rdir, entries, live_error=None, now=None):
     ended_at = R.ended_at_of(status)
     v["ended"] = ended_at is not None
     v["ended_at"] = ended_at.isoformat() if ended_at is not None else None
+    until = R.throttled_until_of(status)
+    v["throttled_until"] = until.isoformat() if until is not None else None
+    v["limit_reset"] = (R.state_of(status) == R.THROTTLED and until is not None
+                        and now >= until)
 
     entry = match_live(status, entries)
     pid = R.pid_of(status)
@@ -323,7 +346,9 @@ def to_json(data):
 
     Each run is {id, dir, status (the whole record, or null), error,
     age_seconds, live {source, pid, status} or null, running_now, mismatch,
-    starting, note, ended, ended_at}; `read_run` adds result_text and
-    turn_files. `read_runs` output also has include_ended and hidden_ended.
-    These keys were added without a READER_SCHEMA bump: no key changed."""
+    starting, note, ended, ended_at, throttled_until (ISO or null),
+    limit_reset (true once a throttled run's reset time has passed)};
+    `read_run` adds result_text and turn_files. `read_runs` output also has
+    include_ended and hidden_ended. These keys were added without a
+    READER_SCHEMA bump: no key changed."""
     return json.dumps(dict(data, reader_schema=READER_SCHEMA), indent=2) + "\n"

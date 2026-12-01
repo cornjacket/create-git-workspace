@@ -30,6 +30,10 @@ What it does, for a run whose last turn was `n`:
      records the PID, and sets the end state at the exit (decision 22).
 
 Steps 2-4 run under the lock, so the check and the start are one step.
+
+A `throttled` run (decision 35: the usage limit ended its last turn) takes a
+reply like a `waiting` one. That is how the leader continues it after the
+reset; nothing resumes it by itself (`015` is deferred).
 """
 import argparse
 import os

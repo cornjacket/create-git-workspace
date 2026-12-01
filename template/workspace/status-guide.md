@@ -178,7 +178,7 @@ so its comments and ordering survive.
   **The limit on open runs.** At most `run_max_open` runs (`config.yml`,
   default 2) are open at once, across all repos. A run is open until
   `make run-end` ends it, in any state (`running`, `waiting`, `finished`,
-  `stopped`). At the limit, either mode refuses before it makes anything: it
+  `stopped`, `throttled`). At the limit, either mode refuses before it makes anything: it
   lists the open runs and names `make run-end`. There is no queue and no
   override flag. A run folder with an unreadable `status.json` counts as
   open.
@@ -216,6 +216,7 @@ so its comments and ordering survive.
 
   | Turn exit | State |
   |---|---|
+  | the Claude usage limit ended the turn (any exit code) | `throttled` |
   | non-zero (a crash, `kill <pid>`), or an empty or non-JSON result | `stopped` |
   | clean, report block `Status: done` | `finished` |
   | clean, `Status: blocked` or `needs-decision` | `waiting` |
@@ -226,6 +227,14 @@ so its comments and ordering survive.
   `Status:` line. The turn script is the only writer of this state; there is
   no `Stop` hook. It writes the state and the exit record together, after
   the process exits, so `waiting` or `finished` always means the turn is over.
+
+  **Throttled.** When the subscription's usage limit ends a turn, the
+  result JSON carries `api_error: "usage_limit_reached"` and a text such as
+  `You've hit your 5-hour limit · resets 5pm (America/Los_Angeles)`. The
+  turn script then writes `throttled`, and `throttled_until`: the reset
+  time in UTC, or `null` when the text gives none. Nothing continues the
+  run by itself. After the reset, continue it with `make run-reply`. Other
+  API errors (overloaded, login expired) stay `stopped`.
 
   While a branch-mode run is open, its branch has no upstream. `make status` shows that as
   `run branch not pushed (note)`, in the parent's row and in every worktree
@@ -248,10 +257,12 @@ so its comments and ordering survive.
     - **FLAG:** `over <N>m` for a `running` or `waiting` run older than the
       age limit (a hung child, or a question nobody answered); `MISMATCH`
       as in `make runs`; `new` for a `finished` run younger than the recent
-      window. An older `finished` run is dimmed. The AGE column carries the
+      window; `limit reset` for a `throttled` run whose reset time has
+      passed. An older `finished` run is dimmed. The AGE column carries the
       same information, so color is an aid only. `NO_COLOR`, or output that
       is not a terminal, gives plain text.
-    - **TOKENS:** `in/out` for a `waiting`, `finished` or `stopped` run,
+    - **TOKENS:** `in/out` for a `waiting`, `finished`, `stopped` or
+      `throttled` run,
       summed by a script from the run's session transcript under
       `~/.claude/projects/` (`$CLAUDE_CONFIG_DIR` if set), subagents
       included. `in` counts cache reads, so a long session shows millions.
@@ -263,13 +274,18 @@ so its comments and ordering survive.
   - `make run-status RUN=<id>` prints the whole record, the live PID, and the
     paths of every turn file. For a `waiting` run it prints the last turn's
     `result` text: the child's question. For a `finished` run it prints the
-    final result.
+    final result. For a `throttled` run it prints the reset time and the
+    limit message. In `make runs` and the watch view, the STATE of a
+    throttled run reads `throttled until <time>` (`unknown` when the
+    message gave none).
   - `make run-reply RUN=<id> FILE=<reply.md>` writes the file as
     `turns/<n+1>.prompt.md` and starts turn `n+1` in the background:
     `run-turn.py --resume`, so `claude -p -r <session_id>` from the same
     folder with the same `settings.json`. It returns at once. Pass the
     reply as a file, or `FILE=-` to read stdin. A make variable cannot carry
     multi-line text with quotes or `$` safely.
+  - `make run-reply` takes a `throttled` run like a `waiting` one: that is
+    how you continue it after the reset.
   - `make run-reply` **refuses** a `running` run, an ended run, a run whose
     worktree is gone, an empty reply, or no `claude` on `PATH`. It exits non-zero and
     starts nothing. It checks and starts under a per-run lock, so two turns
@@ -289,7 +305,9 @@ so its comments and ordering survive.
   - **It notifies when:** a run becomes `waiting`, `finished` or `stopped`
     (a second `waiting` after a reply notifies again); a run becomes a
     `MISMATCH`; a `running` or `waiting` run passes `run_age_limit_minutes`
-    (once per crossing). Each notification names the workspace, the repo,
+    (once per crossing); a run becomes `throttled` ("throttled until
+    <time>"), and once more when that time passes ("limit reset: continue
+    with make run-reply"). Each notification names the workspace, the repo,
     the task title and the new state. Ending a run notifies nothing.
   - **It remembers** what it saw in `.workspace/runs/.alert-seen.json`
     (machine-local). The first check, and the check at install, record the
@@ -334,7 +352,7 @@ so its comments and ordering survive.
     of what each turn was told and answered. It changes no tracked wrapper
     file. A second `run-end` on an ended run does nothing.
   - **Ended is a field, not a state.** `state` still says how the last turn
-    ended (`finished`, `waiting` or `stopped`); `ended_at` says the run is
+    ended (`finished`, `waiting`, `stopped` or `throttled`); `ended_at` says the run is
     over. A record written before `ended_at` existed (schema 1) reads as not
     ended. A record written before `mode` existed (schema 1 or 3) reads as a
     branch-mode run.

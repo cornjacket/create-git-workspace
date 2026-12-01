@@ -16,7 +16,12 @@ file `.workspace/runs/.alert-seen.json`, and posts one macOS notification
   * a run becomes a MISMATCH (`running`, no live process);
   * a `running` or `waiting` run passes `run_age_limit_minutes` — once per
     crossing, not on every check. A MISMATCH run gets the MISMATCH alert
-    only.
+    only;
+  * a run becomes `throttled` (decision 35): "throttled until <time>", or
+    "throttled until unknown" when the limit message gave no reset time;
+  * a throttled run's `throttled_until` passes: "limit reset: continue with
+    make run-reply". Once per run, turn and reset time. A run first seen
+    after its reset gets this alert only.
 
 The first check, with no "last seen" file, records what it sees and alerts
 for nothing, so an install does not replay old results. With no open run it
@@ -75,6 +80,7 @@ LOCK_FILE = ".alert.lock"
 SEEN_SCHEMA = 1
 LOG_MAX_BYTES = 512 * 1024       # past this, the log keeps its newer half
 ALERT_STATES = (R.WAITING, R.FINISHED, R.STOPPED)
+LIMIT_RESET_ALERT = "limit reset: continue with make run-reply"
 AGE_STATES = (R.RUNNING, R.WAITING)
 OSASCRIPT_TIMEOUT = 10
 LABEL_FMT = "com.git-workspace.{}.runs-alert"
@@ -147,7 +153,8 @@ def snapshot(v, limit_minutes):
     over = (state in AGE_STATES and not v["mismatch"] and not v["starting"]
             and (v["age_seconds"] or 0) > limit_minutes * 60)
     return {"state": state, "turn": R.turn_of(v["status"]),
-            "mismatch": bool(v["mismatch"]), "over": over}
+            "mismatch": bool(v["mismatch"]), "over": over,
+            "until": v["throttled_until"], "reset": bool(v["limit_reset"])}
 
 
 def changes(prev, cur, limit_minutes):
@@ -158,9 +165,16 @@ def changes(prev, cur, limit_minutes):
         return []
     same_turn = (prev is not None and "error" not in prev
                  and prev.get("state") == cur["state"]
-                 and prev.get("turn") == cur["turn"])
+                 and prev.get("turn") == cur["turn"]
+                 and prev.get("until") == cur.get("until"))
     out = []
-    if not same_turn and cur["state"] in ALERT_STATES:
+    if cur["state"] == R.THROTTLED:
+        if cur.get("reset"):
+            if not (same_turn and prev.get("reset")):
+                out.append(LIMIT_RESET_ALERT)
+        elif not same_turn:
+            out.append(f"throttled until {RR.format_until(cur.get('until'))}")
+    elif not same_turn and cur["state"] in ALERT_STATES:
         out.append(cur["state"])
     if cur["mismatch"] and not (same_turn and prev.get("mismatch")):
         out.append("MISMATCH")

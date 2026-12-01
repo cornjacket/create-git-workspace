@@ -44,16 +44,19 @@ exactly one copy to keep correct.
   `make status` and `guard.sh` still see them. A run's record is
   `.workspace/runs/<id>/status.json` (guide §3). The turn script sets
   `finished` only when the child's report block says `Status: done`;
-  anything else after a clean turn is `waiting`, and a crash or a bad result
+  anything else after a clean turn is `waiting`, a turn the usage limit
+  ended is `throttled` (with the reset time), and a crash or a bad result
   is `stopped`. `make runs` and `make run-status RUN=<id>` read those
   records and never write them. `make runs ARGS=--watch` redraws the open
   runs every N seconds with mode, age flags and token counts, until Ctrl-C;
   it makes no Claude call (guide §3). `make run-reply RUN=<id> FILE=<path>` sends
-  the next turn and refuses a run that is still `running`.
+  the next turn (it continues a `throttled` run too) and refuses a run that
+  is still `running`.
 - **The push alert (macOS).** `make runs-alert-install` loads a `launchd`
   job that checks the open runs every 3 minutes (`run_alert_interval_seconds`)
   and posts a notification when a run becomes `waiting`, `finished`,
-  `stopped` or a `MISMATCH`, or passes the age limit. No Claude call. The
+  `stopped`, `throttled` or a `MISMATCH`, when a throttled run's reset time
+  passes, or when a run passes the age limit. No Claude call. The
   first check notifies nothing. `make runs-alert-remove` unloads it and
   deletes only this workspace's plist; both are idempotent. Install it only
   when the owner asks: it changes the owner's machine (guide §3).

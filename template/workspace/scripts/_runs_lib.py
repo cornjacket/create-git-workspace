@@ -59,7 +59,7 @@ import os
 import re
 import tempfile
 from datetime import date as _date
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # .workspace/scripts/_runs_lib.py -> .workspace -> the workspace root.
@@ -88,18 +88,26 @@ TURNS_DIR = "turns"
 #      `run-stop --kill` can find the run's processes by PID. A v1, v3 or v4
 #      record reads as v5 with `turn_pid: null` (and the v3/v4 defaults
 #      above). An older reader refuses a v5 file.
-SCHEMA_VERSION = 5
-_UPGRADABLE = (1, 3, 4)
+#   6  adds the `throttled` state and `throttled_until` (`014`, decision
+#      35). A v1, v3, v4 or v5 record reads as v6 with `throttled_until:
+#      null` (and the defaults above). An older reader refuses a v6 file
+#      rather than fail on a state it does not know.
+SCHEMA_VERSION = 6
+_UPGRADABLE = (1, 3, 4, 5)
 
 # The run states. `001` reserves the names; the writers set them.
-#   running   a turn process is live.
-#   waiting   the last turn exited cleanly and the child is not done.
-#   finished  the last turn exited cleanly and the child reported `done`.
-#   stopped   the last turn exited non-zero, or left no JSON result.
+#   running    a turn process is live.
+#   waiting    the last turn exited cleanly and the child is not done.
+#   finished   the last turn exited cleanly and the child reported `done`.
+#   stopped    the last turn exited non-zero, or left no JSON result.
+#   throttled  the last turn ended because the Claude subscription's usage
+#              limit was reached (decision 35). `throttled_until` holds the
+#              reset time when the message gave one. A reply continues it.
 # The waiting/finished rule (plan decision 17) is `report_state` below; the
 # turn script applies it at each clean exit (`exit_state`, decision 22).
 RUNNING, WAITING, FINISHED, STOPPED = "running", "waiting", "finished", "stopped"
-STATES = (RUNNING, WAITING, FINISHED, STOPPED)
+THROTTLED = "throttled"
+STATES = (RUNNING, WAITING, FINISHED, STOPPED, THROTTLED)
 
 # Where a run works (decisions 26, 27).
 #   main    the repo's main checkout. No worktree, no local-list entry.
@@ -135,6 +143,7 @@ FIELDS = (
     ("ended_at",     _STR,  True),    # run end (`005`): ISO 8601; null while open
     ("mode",         _STR,  False),   # at launch: one of MODES (decision 26)
     ("turn_pid",     _INT,  True),    # turn start: the turn script's PID; null at exit
+    ("throttled_until", _STR, True),  # turn exit: ISO 8601 limit reset when throttled; else null
 )
 FIELD_NAMES = tuple(f[0] for f in FIELDS)
 
@@ -218,6 +227,7 @@ def new_status(*, repo, task, title, worktree, branch, session_id, turn=1,
         "ended_at": None,
         "mode": mode,
         "turn_pid": None,
+        "throttled_until": None,
     }
 
 
@@ -341,6 +351,15 @@ def turn_pid_of(status):
 
     None also for a record written before schema 5 (decision 32)."""
     return validate(status)["turn_pid"]
+
+
+def throttled_until_of(status):
+    """The usage limit's reset as an aware datetime, or None.
+
+    None for a run that is not `throttled`, and for a throttled run whose
+    limit message gave no reset time that could be read (decision 35)."""
+    v = validate(status)["throttled_until"]
+    return datetime.fromisoformat(v) if v is not None else None
 
 
 def live_keys(status):
@@ -527,7 +546,7 @@ def mark_stopped(rdir):
     status = read_status(rdir)
     if status["state"] != RUNNING:
         raise RunStatusError(f"the run is {status['state']}, not running")
-    status.update(state=STOPPED, pid=None, turn_pid=None)
+    status.update(state=STOPPED, pid=None, turn_pid=None, throttled_until=None)
     write_status(rdir, status)
     return status
 
@@ -541,7 +560,7 @@ def mark_killed(rdir):
     killed too, they stay null. The caller kills first; this function kills
     nothing. Returns the record."""
     status = read_status(rdir)
-    status.update(state=STOPPED, pid=None, turn_pid=None)
+    status.update(state=STOPPED, pid=None, turn_pid=None, throttled_until=None)
     write_status(rdir, status)
     return status
 
@@ -612,15 +631,129 @@ def read_result(path):
     return True, text if isinstance(text, str) else None
 
 
-def exit_state(exit_code, json_ok, text=None):
-    """The state after a turn exits (plan decisions 16, 17 and 22).
+# ---------------------------------------------------------------------------
+# The usage limit (`014`, decision 35). What `claude -p --output-format json`
+# prints when the Claude subscription's usage limit ends a turn, read from
+# Claude Code 2.1.332's own code (decision 35 quotes it):
+#
+#   * The turn's last message is a synthetic API-error message. The result is
+#     then `subtype: "success"` with `is_error: true`, `api_error_status`
+#     (the HTTP status, 429), and the message text as `result`. The process
+#     exits 1 (`last_turn_failed`).
+#   * The text is `You've hit your <limit>` plus ` · resets <time>` when the
+#     reset is known, for example `You've hit your 5-hour limit · resets 5pm
+#     (America/Los_Angeles)`. More `· ...` parts may follow.
+#   * When the text starts with one of the CLI's usage-limit openings, the
+#     result also carries `api_error: "usage_limit_reached"`.
+#
+# A turn is THROTTLED if `api_error` is `usage_limit_reached`, or, should that
+# field ever be left out, if `is_error` is true, `api_error_status` is 429,
+# and the `result` text starts with LIMIT_TEXT_PREFIXES. Nothing else counts:
+# an overloaded API, an expired login or a crash stay `stopped` or `waiting`.
+# ---------------------------------------------------------------------------
+LIMIT_API_ERROR = "usage_limit_reached"
+LIMIT_HTTP_STATUS = 429
+LIMIT_TEXT_PREFIXES = ("You've hit your ", "You've reached your ")
 
+# `resets <time> (<zone>)`. The CLI writes the time as `5pm` or `5:30pm` when
+# the reset is within 24 hours, else as `Dec 3, 5pm`, with the year added
+# when it is not the current one (`Jan 2, 2027, 5pm`). The zone is an IANA
+# name (`America/Los_Angeles`, `UTC`).
+_RESET_RE = re.compile(
+    r"\bresets (?:(?P<mon>[A-Z][a-z]{2}) (?P<day>\d{1,2}), (?:(?P<year>\d{4}), )?)?"
+    r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?(?P<ampm>am|pm) \((?P<zone>[A-Za-z0-9_+\-/]+)\)")
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
+           "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def read_turn_json(path):
+    """The parsed JSON object of a turn's result file, or None."""
+    try:
+        data = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def is_usage_limit(data):
+    """True if a turn's parsed result (`read_turn_json`) says the usage limit
+    ended the turn (decision 35; see the block above)."""
+    if not isinstance(data, dict):
+        return False
+    if data.get("api_error") == LIMIT_API_ERROR:
+        return True
+    text = data.get("result")
+    return (data.get("is_error") is True
+            and data.get("api_error_status") == LIMIT_HTTP_STATUS
+            and isinstance(text, str) and text.startswith(LIMIT_TEXT_PREFIXES))
+
+
+def parse_reset(text, now=None):
+    """The reset time in a limit message, as an aware UTC datetime, or None.
+
+    `now` (aware; default: the current time) places a time with no date: the
+    CLI leaves out the date only for a reset within 24 hours, so it is the
+    next such time after `now`. None when the text has no `resets` part, or
+    names an unknown zone or an impossible date."""
+    from zoneinfo import ZoneInfo
+    if not isinstance(text, str):
+        return None
+    m = _RESET_RE.search(text)
+    if not m:
+        return None
+    try:
+        zone = ZoneInfo(m["zone"])
+    except (ValueError, OSError, KeyError):
+        return None
+    hour = int(m["hour"])
+    minute = int(m["minute"] or 0)
+    if not 1 <= hour <= 12 or minute > 59:
+        return None
+    hour = hour % 12 + (12 if m["ampm"] == "pm" else 0)
+    local_now = (now or datetime.now(timezone.utc)).astimezone(zone)
+    try:
+        if m["mon"] is None:
+            at = local_now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            if at < local_now:
+                at = (at + timedelta(days=1)).replace(hour=hour, minute=minute)
+        else:
+            if m["mon"] not in _MONTHS:
+                return None
+            year = int(m["year"]) if m["year"] else local_now.year
+            at = datetime(year, _MONTHS.index(m["mon"]) + 1, int(m["day"]),
+                          hour, minute, tzinfo=zone)
+    except ValueError:
+        return None
+    return at.astimezone(timezone.utc)
+
+
+def turn_limit(path, now=None):
+    """(throttled, until) for a turn's result file.
+
+    `throttled` is True if the usage limit ended the turn (`is_usage_limit`).
+    `until` is the reset as an ISO 8601 UTC string, or None when the message
+    gives none or it cannot be read."""
+    data = read_turn_json(path)
+    if not is_usage_limit(data):
+        return False, None
+    at = parse_reset(data.get("result"), now)
+    return True, (at.replace(microsecond=0).isoformat() if at is not None else None)
+
+
+def exit_state(exit_code, json_ok, text=None, throttled=False):
+    """The state after a turn exits (plan decisions 16, 17, 22 and 35).
+
+    - the usage limit ended the turn   -> THROTTLED (decision 35; the CLI
+                                          exits 1 here, so this comes first)
     - non-zero exit, or no JSON result -> STOPPED  (decision 16)
     - clean exit                       -> report_state(report_status(text)):
                                           FINISHED on `done`, else WAITING
 
-    `text` is the turn's final `result` text (`read_result`). The turn script
-    is the only writer of this state; there is no `Stop` hook (decision 22)."""
+    `text` is the turn's final `result` text (`read_result`); `throttled`
+    comes from `turn_limit`. The turn script is the only writer of this
+    state; there is no `Stop` hook (decision 22)."""
+    if throttled and json_ok:
+        return THROTTLED
     if exit_code != 0 or not json_ok:
         return STOPPED
     return report_state(report_status(text))
@@ -631,19 +764,24 @@ def turn_started(rdir, turn, pid, turn_pid=None):
     turn script `turn_pid` (decision 32). Returns the record."""
     status = read_status(rdir)
     status.update(state=RUNNING, turn=int(turn), pid=pid, turn_pid=turn_pid,
-                  exit_code=None, result_file=None)
+                  exit_code=None, result_file=None, throttled_until=None)
     write_status(rdir, status)
     return status
 
 
-def turn_exited(rdir, turn, exit_code, json_ok, text=None):
+def turn_exited(rdir, turn, exit_code, json_ok, text=None, throttled=False,
+                until=None):
     """Record that turn `turn` exited with `exit_code`. Returns the record.
 
-    `json_ok` and `text` come from `read_result` on the turn's result file."""
+    `json_ok` and `text` come from `read_result` on the turn's result file;
+    `throttled` and `until` from `turn_limit`. `throttled_until` is set only
+    when the new state is THROTTLED."""
     status = read_status(rdir)
-    status.update(state=exit_state(exit_code, json_ok, text),
+    state = exit_state(exit_code, json_ok, text, throttled)
+    status.update(state=state,
                   turn=int(turn), pid=None, turn_pid=None, exit_code=int(exit_code),
-                  result_file=result_file(turn))
+                  result_file=result_file(turn),
+                  throttled_until=until if state == THROTTLED else None)
     write_status(rdir, status)
     return status
 
@@ -737,20 +875,23 @@ def run_locked(rdir):
 
 
 def _upgrade(data):
-    """A v1, v3 or v4 record as v5. Anything else is returned as is.
+    """A v1, v3, v4 or v5 record as v6. Anything else is returned as is.
 
     v1 gains `ended_at: null`; v1 and v3 gain `mode: branch`, because every
-    run before v4 was a branch run; all three gain `turn_pid: null`. A record
-    that already holds a later version's field is not upgraded, so
-    `validate` refuses it."""
+    run before v4 was a branch run; v1, v3 and v4 gain `turn_pid: null`; all
+    four gain `throttled_until: null`. A record that already holds a later
+    version's field is not upgraded, so `validate` refuses it."""
     if not isinstance(data, dict) or data.get("schema") not in _UPGRADABLE \
-            or "turn_pid" in data:
+            or "throttled_until" in data:
         return data
     v = data["schema"]
     if (v == 1 and "ended_at" in data) or (v in (1, 3) and "mode" in data) \
-            or (v == 4 and "mode" not in data):
+            or (v == 4 and "mode" not in data) \
+            or (v in (1, 3, 4) and "turn_pid" in data) \
+            or (v == 5 and "turn_pid" not in data):
         return data
-    up = dict(data, schema=SCHEMA_VERSION, turn_pid=None)
+    up = dict(data, schema=SCHEMA_VERSION, throttled_until=None)
+    up.setdefault("turn_pid", None)
     up.setdefault("mode", MODE_BRANCH)
     up.setdefault("ended_at", None)
     return up
@@ -759,8 +900,8 @@ def _upgrade(data):
 def read_status(rdir):
     """Read and validate `<rdir>/status.json`. Raises RunStatusError if invalid.
 
-    A v1, v3 or v4 record is upgraded in memory (`_upgrade`); the file is not
-    rewritten."""
+    A v1, v3, v4 or v5 record is upgraded in memory (`_upgrade`); the file is
+    not rewritten."""
     p = Path(rdir) / STATUS_FILE
     try:
         data = json.loads(p.read_text())

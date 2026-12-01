@@ -25,8 +25,10 @@ What it does, in order:
      `turn_pid` (decision 32, for `run-stop --kill`), and clears
      `exit_code` / `result_file`.
   4. Waits. After the exit it writes `exit_code`, `result_file`, `pid: null`,
-     `turn_pid: null` and the state, by `_runs_lib.exit_state`:
+     `turn_pid: null`, `throttled_until` and the state, by
+     `_runs_lib.exit_state`:
 
+        the usage limit ended the turn (any exit code)      -> throttled (decision 35)
         exit non-zero, or turns/<n>.json empty or not JSON  -> stopped  (decision 16)
         clean exit, report block `Status: done`             -> finished (decision 17)
         clean exit, anything else                           -> waiting
@@ -35,6 +37,14 @@ What it does, in order:
      unfilled template line, or a JSON result with no `result` text. The
      report block is read from the `result` text of turns/<n>.json, the
      child's final message (`_runs_lib.report_status`).
+
+     THROTTLED: the result JSON says the Claude subscription's usage limit
+     ended the turn (`_runs_lib.turn_limit`; the evidence is in decision
+     35). `throttled_until` is the reset time from the message, as ISO
+     8601 UTC, or null when it gives none. The CLI exits 1 here, so the
+     check comes before the exit-code rule. Nothing continues the run by
+     itself: `make run-reply` does, as for `waiting` (`015` defers an
+     automatic resume).
 
 THIS SCRIPT IS THE ONLY WRITER OF A TURN'S END STATE (decision 22). There is
 no `Stop` hook. The state leaves `running` in the same write that records the
@@ -91,8 +101,10 @@ def exit_code_of(returncode):
 
 def record_exit(rdir, turn, code):
     """Write the exit record for `turn` and return the new status."""
-    json_ok, text = R.read_result(Path(rdir) / R.result_file(turn))
-    return R.turn_exited(rdir, turn, code, json_ok, text)
+    path = Path(rdir) / R.result_file(turn)
+    json_ok, text = R.read_result(path)
+    throttled, until = R.turn_limit(path)
+    return R.turn_exited(rdir, turn, code, json_ok, text, throttled, until)
 
 
 def run_turn(rdir, turn, resume=False):

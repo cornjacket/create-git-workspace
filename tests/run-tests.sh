@@ -2401,29 +2401,47 @@ PY
   got=$(printf '%s' "$out" | python3 -c 'import json,sys; print(" ".join(sorted(json.load(sys.stdin))))' 2>&1)
   # The field list from the plan's 001 table, typed out here on purpose: the
   # test checks the code against the plan, not the code against itself.
-  want="branch ended_at exit_code mode name pid repo result_file schema session_id started_at state task title turn turn_pid updated_at worktree"
+  want="branch ended_at exit_code mode name pid repo result_file schema session_id started_at state task throttled_until title turn turn_pid updated_at worktree"
   assert_eq "read-back has every schema field and no other" "$want" "$got"
   got=$(printf '%s' "$out" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 print(d["schema"], d["state"], d["turn"], d["pid"], d["exit_code"], d["result_file"], d["name"], d["turn_pid"])' 2>&1)
   assert_eq "read-back holds the exit record" \
-    "5 stopped 1 None 1 turns/1.json child:childrepo:31 None" "$got"
+    "6 stopped 1 None 1 turns/1.json child:childrepo:31 None" "$got"
   assert_empty "an atomic write leaves no temporary file" \
     "$(find "$rd" -maxdepth 1 -name '.status.*' 2>/dev/null)"
 
   # Schema 3 (005) added ended_at; schema 4 (013, decision 26) added mode;
-  # schema 5 (decision 32) added turn_pid. A v1 record reads as v5 with
-  # ended_at null and mode branch; a v3 record reads as v5 with mode branch;
-  # every older record gets turn_pid null. The read does not rewrite the
-  # file. A withdrawn v2 is refused.
+  # schema 5 (decision 32) added turn_pid; schema 6 (decision 35) added
+  # throttled_until. A v1 record reads as v6 with ended_at null and mode
+  # branch; a v3 record reads as v6 with mode branch; v1-v4 records get
+  # turn_pid null; every older record gets throttled_until null. The read
+  # does not rewrite the file. A withdrawn v2 is refused.
+  local v5_rd="$SANDBOX/runs-v5"; mkdir -p "$v5_rd"
+  python3 - "$rd/status.json" "$v5_rd/status.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d.pop("throttled_until"); d["schema"] = 5
+open(sys.argv[2], "w").write(json.dumps(d))
+PY
+  assert_eq "a schema-5 record reads as schema 6, with throttled_until null" "6 stopped None" \
+    "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; s = R.read_status(sys.argv[2]); print(s["schema"], s["state"], R.throttled_until_of(s))' \
+       "$ws/.workspace/scripts" "$v5_rd" 2>&1)"
+  python3 - "$v5_rd/status.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["throttled_until"] = None
+open(sys.argv[1], "w").write(json.dumps(d))
+PY
+  assert_fails "read_status refuses a schema-5 record that already holds throttled_until" \
+    python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; R.read_status(sys.argv[2])' \
+    "$ws/.workspace/scripts" "$v5_rd"
   local v4_rd="$SANDBOX/runs-v4"; mkdir -p "$v4_rd"
   python3 - "$rd/status.json" "$v4_rd/status.json" <<'PY'
 import json, sys
-d = json.load(open(sys.argv[1])); d.pop("turn_pid"); d["schema"] = 4
+d = json.load(open(sys.argv[1])); d.pop("turn_pid"); d.pop("throttled_until"); d["schema"] = 4
 open(sys.argv[2], "w").write(json.dumps(d))
 PY
-  assert_eq "a schema-4 record reads as schema 5, with turn_pid null" "5 branch None" \
+  assert_eq "a schema-4 record reads as schema 6, with turn_pid null" "6 branch None" \
     "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; s = R.read_status(sys.argv[2]); print(s["schema"], s["mode"], R.turn_pid_of(s))' \
        "$ws/.workspace/scripts" "$v4_rd" 2>&1)"
   python3 - "$v4_rd/status.json" <<'PY'
@@ -2437,20 +2455,20 @@ PY
   local v3_rd="$SANDBOX/runs-v3"; mkdir -p "$v3_rd"
   python3 - "$rd/status.json" "$v3_rd/status.json" <<'PY'
 import json, sys
-d = json.load(open(sys.argv[1])); d.pop("mode"); d.pop("turn_pid"); d["schema"] = 3
+d = json.load(open(sys.argv[1])); d.pop("mode"); d.pop("turn_pid"); d.pop("throttled_until"); d["schema"] = 3
 open(sys.argv[2], "w").write(json.dumps(d))
 PY
-  assert_eq "a schema-3 record reads as schema 5, branch mode" "5 branch False" \
+  assert_eq "a schema-3 record reads as schema 6, branch mode" "6 branch False" \
     "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; s = R.read_status(sys.argv[2]); print(s["schema"], s["mode"], R.is_on_main(s))' \
        "$ws/.workspace/scripts" "$v3_rd" 2>&1)"
   local v1_rd="$SANDBOX/runs-v1"; mkdir -p "$v1_rd"
   python3 - "$rd/status.json" "$v1_rd/status.json" <<'PY'
 import json, sys
-d = json.load(open(sys.argv[1])); d.pop("ended_at"); d.pop("mode"); d.pop("turn_pid"); d["schema"] = 1
+d = json.load(open(sys.argv[1])); d.pop("ended_at"); d.pop("mode"); d.pop("turn_pid"); d.pop("throttled_until"); d["schema"] = 1
 open(sys.argv[2], "w").write(json.dumps(d))
 PY
   local v1_hash; v1_hash=$(file_hash "$v1_rd/status.json")
-  assert_eq "a schema-1 record reads as schema 5, branch mode, not ended" "5 branch None False" \
+  assert_eq "a schema-1 record reads as schema 6, branch mode, not ended" "6 branch None False" \
     "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; s = R.read_status(sys.argv[2]); print(s["schema"], s["mode"], s["ended_at"], R.is_ended(s))' \
        "$ws/.workspace/scripts" "$v1_rd" 2>&1)"
   assert_eq "...and the read leaves the file as it was" "$v1_hash" "$(file_hash "$v1_rd/status.json")"
@@ -3147,6 +3165,9 @@ elif out == "noresult":
     print(json.dumps({"type": "result", "is_error": False, "session_id": sid}))
 elif out == "garbage":
     print("not json {")
+elif out == "fixture":
+    # A recorded turn output (tests/fixtures/turns/), with this session's ID.
+    print(open(os.environ["STUB_FIXTURE"]).read().replace("SESSION", sid), end="")
 sys.exit(int(os.environ.get("STUB_EXIT", "0")))
 PY
   chmod +x "$1/claude"
@@ -3196,8 +3217,8 @@ PY
 
   turn_run "$(printf "$report" done)"
   assert_eq "a done report: finished, exit 0, pid null" "finished 0 1 None" "$(fields)"
-  assert_succeeds "...and the record is valid, schema 5" python3 -c \
-    'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; assert R.read_status(sys.argv[2])["schema"] == 5' \
+  assert_succeeds "...and the record is valid, schema 6" python3 -c \
+    'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; assert R.read_status(sys.argv[2])["schema"] == 6' \
     "$S" "$runs/$id"
   turn_run "$(printf "$report" blocked)"
   assert_eq "a blocked report on a resumed turn: waiting" "waiting 0 2 None" "$(fields)"
@@ -3561,7 +3582,7 @@ test_run_end() {
   wait_for 10 run_has_pid "$runs/$R3"
   assert_eq "fixture: two finished runs and one held running" "finished finished running" \
     "$(echo $(run_field "$runs/$R1" state) $(run_field "$runs/$R2" state) $(run_field "$runs/$R3" state))"
-  assert_eq "fixture: new records are schema 5, branch mode, not ended" "5 branch None" \
+  assert_eq "fixture: new records are schema 6, branch mode, not ended" "6 branch None" \
     "$(echo $(run_field "$runs/$R1" schema) $(run_field "$runs/$R1" mode) $(run_field "$runs/$R1" ended_at))"
 
   # --- run-end refusals: non-zero, nothing changed ---
@@ -3849,7 +3870,7 @@ test_on_main_and_merge() {
     "$(cd "$S" && python3 -c 'import _runs_lib as R; print(R.read_worktrees())')"
   assert_eq "...makes no branch" "" "$(git -C "$A" branch --list 'work/*')"
   assert_eq "the record says mode main, the main checkout and its default branch" \
-    "5 main $Ap main" \
+    "6 main $Ap main" \
     "$(echo $(run_field "$M1" schema) $(run_field "$M1" mode) $(run_field "$M1" worktree) $(run_field "$M1" branch))"
   local listed; listed=$(python3 "$S/parent-instructions.py" list "$A")
   assert_eq "settings.json lists the parent files of the main checkout" "claudeMdExcludes permissions
@@ -4608,6 +4629,206 @@ print(p["Label"], p["StartInterval"], p["RunAtLoad"], os.path.isabs(a[0]) and os
 }
 
 # ---------------------------------------------------------------------------
+# 8z5. A throttled run (dispatch 014, decision 35)
+#
+# When the Claude subscription's usage limit ends a turn, run-turn.py records
+# `throttled`, with `throttled_until` set to the reset time from the message,
+# or null. The stub claude prints recorded turn outputs from
+# tests/fixtures/turns/ and exits 1, as the CLI does for an error result. An
+# ordinary API error stays `stopped`; a clean turn that only quotes the limit
+# text stays `waiting`. `make runs`, `make run-status` and the watch view
+# show the state and the reset; `make run-reply` continues the run; the run
+# counts toward run_max_open; the push alert fires once at the limit and once
+# when the reset passes.
+# ---------------------------------------------------------------------------
+test_throttled() {
+  section "8z5. A throttled run (dispatch 014, decision 35)"
+  local ws; ws=$(new_ws ws-throttled)
+  local S="$ws/.workspace/scripts" runs="$ws/.workspace/runs"
+  local FX="$GEN_ROOT/tests/fixtures/turns"
+  local stub="$SANDBOX/throttled-stub-bin" slog="$SANDBOX/throttled-settings.log"
+  write_reply_stub "$stub"; : > "$slog"
+  write_alert_stubs "$stub"
+  local nlog="$SANDBOX/throttled-notify.log"; : > "$nlog"
+  local out rc
+
+  # tmk <id> <task> — a run record with its own worktree folder and settings.
+  tmk() {
+    local wt="$SANDBOX/throttled-wt-$2"
+    mkdir -p "$wt" "$runs/$1/turns"
+    python3 "$S/parent-instructions.py" run-settings --run "$1" --start "$wt" >/dev/null 2>&1
+    python3 - "$S" "$runs/$1" "$2" "$wt" <<'PY'
+import sys, uuid; sys.path.insert(0, sys.argv[1]); import _runs_lib as R
+R.write_status(sys.argv[2], R.new_status(repo="kid", task=sys.argv[3],
+    title=f"Throttled task {sys.argv[3]}", worktree=sys.argv[4],
+    branch=f"work/{sys.argv[3]}", session_id=str(uuid.uuid4())))
+PY
+  }
+  # tturn <id> <fixture|-> <exit> [reply] — the run's next turn, in the
+  # foreground. `-` prints [reply] as an ordinary clean result instead.
+  tturn() {
+    local id=$1 fx=$2 code=$3 reply=${4:-stub reply} n
+    n=$(( $(run_field "$runs/$id" turn) + 0 ))
+    [ "$(run_field "$runs/$id" state)" != "running" ] && n=$((n + 1))
+    [ "$(run_field "$runs/$id" result_file)" = "None" ] && n=1
+    printf 'go\n' > "$runs/$id/turns/$n.prompt.md"
+    local resume=""; [ "$n" -gt 1 ] && resume="--resume"
+    local mode=fixture; [ "$fx" = "-" ] && mode=json
+    (cd / && env PATH="$stub:$PATH" STUB_SETTINGS_LOG="$slog" STUB_OUT=$mode \
+       STUB_FIXTURE="$FX/$fx" STUB_EXIT="$code" STUB_REPLY="$reply" \
+       python3 "$S/run-turn.py" --run "$id" --turn "$n" $resume >/dev/null 2>&1)
+  }
+  tf() { echo $(run_field "$runs/$1" state) $(run_field "$runs/$1" exit_code) \
+              $(run_field "$runs/$1" turn) $(run_field "$runs/$1" throttled_until); }
+  local done_reply; done_reply=$(printf 'Done.\n\n### Child report\n- **Status:** done')
+
+  # --- 1. The turn script: limit with a reset, without one, ordinary errors ---
+  local T=2026-11-30-kid-t
+  tmk $T t
+  tturn $T limit-reset.json 1
+  assert_eq "the limit with a reset time: throttled, the reset in UTC, exit 1 kept" \
+    "throttled 1 1 2099-12-04T01:00:00+00:00" "$(tf $T)"
+  assert_succeeds "...and the record is valid, schema 6" python3 -c \
+    'import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R; assert R.read_status(sys.argv[2])["schema"] == 6' \
+    "$S" "$runs/$T"
+  tturn $T limit-no-reset.json 1
+  assert_eq "the limit with no reset time: throttled, throttled_until null" \
+    "throttled 1 2 None" "$(tf $T)"
+  tturn $T limit-untyped.json 1
+  assert_eq "the limit with no api_error field (429 and the CLI's text): throttled" \
+    "throttled 1 3" "$(echo $(run_field "$runs/$T" state) $(run_field "$runs/$T" exit_code) $(run_field "$runs/$T" turn))"
+  assert_succeeds "...its time-only reset is the next 5pm in Los Angeles, within 24 hours" \
+    python3 -c '
+import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R
+from datetime import datetime, timezone; from zoneinfo import ZoneInfo
+s = R.read_status(sys.argv[2]); at = R.throttled_until_of(s)
+d = (at - datetime.now(timezone.utc)).total_seconds()
+la = at.astimezone(ZoneInfo("America/Los_Angeles"))
+assert -120 < d <= 86400 and (la.hour, la.minute) == (17, 0), (at, d)' "$S" "$runs/$T"
+  tturn $T limit-reset.json 0
+  assert_eq "a limit result is throttled whatever the exit code" \
+    "throttled 0 4 2099-12-04T01:00:00+00:00" "$(tf $T)"
+  tturn $T api-error-overloaded.json 1
+  assert_eq "an ordinary API error (overloaded): stopped, throttled_until cleared" \
+    "stopped 1 5 None" "$(tf $T)"
+  tturn $T api-error-429-other.json 1
+  assert_eq "a 429 that is not the usage limit: stopped" "stopped 1 6 None" "$(tf $T)"
+  tturn $T clean-quotes-limit.json 0
+  assert_eq "a clean turn that quotes the limit text: waiting" "waiting 0 7 None" "$(tf $T)"
+  tturn $T - 0 "All good, no report."
+  assert_eq "a plain clean turn with no report block: still waiting" "waiting 0 8 None" "$(tf $T)"
+
+  # --- 2. Parsing the reset time (every form the CLI writes) ---
+  assert_eq "parse_reset: each form of the reset time" \
+    "2026-12-01T01:00:00+00:00 2026-12-01T21:30:00+00:00 2026-12-01T00:00:00+00:00 2026-12-03T17:00:00+00:00 2027-01-02T00:00:00+00:00 None None None" \
+    "$(python3 -c '
+import sys; sys.path.insert(0, sys.argv[1]); import _runs_lib as R
+from datetime import datetime, timezone
+now = datetime(2026, 11, 30, 22, 0, tzinfo=timezone.utc)   # 14:00 in Los Angeles
+H = "You'"'"'ve hit your "
+for t in [H + "5-hour limit · resets 5pm (America/Los_Angeles)",
+          H + "5-hour limit · resets 1:30pm (America/Los_Angeles) · progress saved",
+          H + "5-hour limit · resets 4pm (America/Los_Angeles)",
+          H + "weekly limit · resets Dec 3, 5pm (Europe/London)",
+          H + "weekly limit · resets Jan 2, 2027, 12am (UTC)",
+          H + "usage limit", H + "5-hour limit · resets 5pm (Not/AZone)",
+          H + "5-hour limit · resets Feb 30, 5pm (UTC)"]:
+    at = R.parse_reset(t, now); print(at.isoformat() if at else None)' "$S" | tr '\n' ' ' | sed 's/ $//')"
+
+  # --- 3. The readers: make runs, make run-status, the watch view ---
+  local U=2026-11-30-kid-u P=2026-11-30-kid-p
+  tmk $U u; tturn $U limit-no-reset.json 1
+  tmk $P p; tturn $P limit-reset-passed.json 1
+  tturn $T limit-reset.json 1
+  out=$(cd "$ws" && PATH="$stub:$PATH" python3 "$S/runs.py" list --no-live 2>&1)
+  assert_grep "make runs shows a throttled run with its reset time" \
+    "^$T +kid +t .* throttled until 2099-12-0[34] [0-9]{2}:[0-9]{2} +9 " <(printf '%s\n' "$out")
+  assert_grep "...and one with no reset time as unknown" \
+    "^$U .* throttled until unknown +1 " <(printf '%s\n' "$out")
+  out=$(cd "$ws" && python3 "$S/runs.py" show $T --no-live 2>&1)
+  assert_grep "make run-status says the usage limit ended the turn, and when it resets" \
+    "^throttled: the usage limit ended turn 9; it resets at 2099-12-0[34] " <(printf '%s\n' "$out")
+  assert_grep "...shows the limit message" "^You've hit your 5-hour limit" <(printf '%s\n' "$out")
+  assert_grep "...and names make run-reply" "^after the reset, continue with: make run-reply RUN=$T " <(printf '%s\n' "$out")
+  out=$(cd "$ws" && python3 "$S/runs.py" show $P --no-live 2>&1)
+  assert_grep "make run-status on a passed reset says so" "it resets at .* \(passed\)$" <(printf '%s\n' "$out")
+  assert_grep "...and that the limit has reset" "^the limit has reset; continue with: make run-reply RUN=$P " <(printf '%s\n' "$out")
+  out=$(cd "$ws" && python3 "$S/runs.py" show $U --no-live 2>&1)
+  assert_grep "make run-status with no reset time says it is unknown" "the reset time is unknown$" <(printf '%s\n' "$out")
+  out=$(cd "$ws" && NO_COLOR=1 python3 "$S/runs.py" list --watch --count 1 --no-live 2>&1)
+  assert_grep "the watch view shows the throttled state" "^kid +t .* throttled until " <(printf '%s\n' "$out")
+  assert_grep "...and flags a run whose reset has passed" "^kid +p .* limit reset$" <(printf '%s\n' "$out")
+  assert_eq "the reader's JSON carries throttled_until and limit_reset" \
+    "2099-12-04T01:00:00+00:00 False | None False | 2020-01-02T09:00:00+00:00 True" \
+    "$(cd "$ws" && python3 "$S/runs.py" list --json --no-live | python3 -c '
+import json, sys; r = {v["id"]: v for v in json.load(sys.stdin)["runs"]}
+print(" | ".join("%s %s" % (r[i]["throttled_until"], r[i]["limit_reset"]) for i in sys.argv[1:]))' $T $U $P)"
+
+  # --- 4. A throttled run is open: it counts toward run_max_open ---
+  assert_eq "open_runs lists throttled runs, which count toward run_max_open" \
+    "$P:throttled $T:throttled $U:throttled" \
+    "$(cd "$S" && python3 -c 'import _runs_lib as R; print(" ".join(f"{i}:{s}" for i, s in R.open_runs()))')"
+  out=$(cd "$S" && python3 -c '
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("sw", "start-work.py")
+sw = importlib.util.module_from_spec(spec); spec.loader.exec_module(sw)
+try:
+    sw.check_open_limit(3)
+except sw.Refused as e:
+    print("refused:", e)' 2>&1)
+  assert_grep "start-work refuses at the limit when the open runs are throttled" \
+    "^refused: 3 runs are open" <(printf '%s\n' "$out")
+  assert_grep "...and lists them with their state" "^  $T  throttled$" <(printf '%s\n' "$out")
+
+  # --- 5. The push alert: once at the limit, once when the reset passes ---
+  alert() { (cd "$ws" && PATH="$stub:$PATH" STUB_NOTIFY_LOG="$nlog" make runs-alert 2>&1); }
+  notes() { wc -l < "$nlog" | tr -d ' '; }
+  rm -f "$runs/.alert-seen.json"; alert >/dev/null
+  assert_eq "the first check records a baseline and posts nothing" "0" "$(notes)"
+  tturn $T - 0 "Thinking."            # T: waiting at turn 10
+  alert >/dev/null; : > "$nlog"
+  tturn $T limit-reset.json 1         # T: throttled at turn 11
+  alert >/dev/null
+  assert_eq "a run that becomes throttled posts one alert" "1" "$(notes)"
+  assert_grep "...saying it is throttled until the reset time" \
+    '"title": "ws-throttled: kid throttled until 2099-12-0[34] [0-9]{2}:[0-9]{2}"' "$nlog"
+  alert >/dev/null
+  assert_eq "...and no repeat on the next check" "1" "$(notes)"
+  # The reset passes: move it into the past.
+  python3 - "$runs/$T/status.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["throttled_until"] = "2020-01-01T00:00:00+00:00"
+open(sys.argv[1], "w").write(json.dumps(d))
+PY
+  alert >/dev/null
+  assert_eq "the reset passing posts one more alert" "2" "$(notes)"
+  assert_grep "...saying the limit reset and naming make run-reply" \
+    '"title": "ws-throttled: kid limit reset: continue with make run-reply"' "$nlog"
+  alert >/dev/null
+  assert_eq "...and no repeat for the same run and reset time" "2" "$(notes)"
+  tturn $U - 0 "Thinking."; alert >/dev/null; : > "$nlog"
+  tturn $U limit-reset-passed.json 1; alert >/dev/null
+  assert_eq "a run first seen after its reset posts the reset alert only" \
+    "1 limit reset" "$(notes) $(grep -o 'limit reset' "$nlog" | head -1)"
+  tturn $P - 0 "Thinking."; alert >/dev/null; : > "$nlog"
+  tturn $P limit-no-reset.json 1; alert >/dev/null; alert >/dev/null
+  assert_eq "no reset time: one 'throttled until unknown' alert" "1" \
+    "$(grep -c 'kid throttled until unknown' "$nlog" | tr -d ' ')"
+  assert_no_grep "...and never a reset alert" "limit reset" "$nlog"
+
+  # --- 6. make run-reply continues a throttled run, as it does a waiting one ---
+  tturn $T limit-reset.json 1
+  printf 'You were throttled; continue.\n' > "$SANDBOX/throttled-reply.md"
+  out=$(cd "$ws" && env PATH="$stub:$PATH" STUB_SETTINGS_LOG="$slog" STUB_REPLY="$done_reply" \
+          python3 "$S/run-reply.py" $T --file "$SANDBOX/throttled-reply.md" 2>&1); rc=$?
+  assert_eq "make run-reply accepts a throttled run" "0" "$rc"
+  assert_grep "...and starts its next turn" "^\[run-reply\] started turn 13 of run $T " <(printf '%s\n' "$out")
+  wait_for 10 run_not_running "$runs/$T"
+  assert_eq "...which finishes and clears throttled_until" "finished 0 13 None" "$(tf $T)"
+  assert_empty "no temporary file is left in the runs" "$(find "$runs" -name '.*.tmp')"
+}
+
+# ---------------------------------------------------------------------------
 # 9. Push round-trip against a LOCAL bare remote (no network)
 # ---------------------------------------------------------------------------
 test_local_remote() {
@@ -5090,6 +5311,7 @@ main() {
   test_turn_env
   test_push_alert
   test_open_limit
+  test_throttled
   test_local_remote
   test_github_remote
   test_live_start_work

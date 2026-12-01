@@ -57,17 +57,19 @@ Never append a new dated entry; overwrite._
 **Frozen 2026-11-30** (owner, dispatch-106). `dispatch` stops at what is
 built; product work comes next. `006`, `007`, `008` and `012` are deferred
 until real use shows a need. Only small fixes for safety gaps found in use
-are allowed.
+are allowed. `014` is one: the owner approved it as a fix for a gap found
+in use (throttle-5, 2026-11-30).
 
 - **current task** — none. The last build, 2026-11-30 on branch
-  `work/dispatch-hardening`, closed three safety gaps: a child cannot push
-  (decision 31), `make run-stop ARGS=--kill` stops a runaway run (decision
-  32, schema 5), and `start-work` refuses at `run_max_open` open runs
-  (decision 33, `010`). The reply-format rule names each approved action
-  (decision 34). `002`-`005`, `010`, `011` and `013` are done.
-- **next concrete step** — the leader reviews and merges the branch. The
-  push alert is still not installed on any machine; installing it is the
-  owner's call. The workspace leader's rules must drop `--branch` (the
+  `work/dispatch-throttled`, built `014`: a run that the usage limit stops
+  is `throttled`, with its reset time (decisions 35-38, schema 6, suite
+  `8z5`). `015`, an automatic resume, is filed and deferred (decision 39).
+  The build before, on `work/dispatch-hardening`, closed three safety gaps
+  (decisions 31-33) and the reply-format rule (decision 34).
+  `002`-`005`, `010`, `011`, `013` and `014` are done.
+- **next concrete step** — the leader reviews and merges
+  `work/dispatch-throttled`. The push alert is still not installed on any
+  machine; installing it is the owner's call. The workspace leader's rules must drop `--branch` (the
   leader's change, not this repo's; `013` done-when 8) and its interim cap
   rule, now built as `run_max_open`.
 - **files mid-edit** — none.
@@ -158,7 +160,9 @@ In build order.
 2026-11-28. `001` is done (2026-11-28). `002`, `003`, `004`, `005`, `011`
 and `013` were closed on 2026-11-30 (owner, dispatch-106), and `010` was
 built and closed the same day (decision 33). `006`, `007`, `008` and `012`
-are deferred: the plan is frozen (see **Where I left off**). The three pulled-in
+are deferred: the plan is frozen (see **Where I left off**). `014` was a
+fix the owner approved under the freeze, built 2026-11-30; `015` is
+deferred. The three pulled-in
 tasks gate `002` (`12`, `32`) and `005` (`12`, `25`). Their
 canonical status lives in their own files, not here.
 
@@ -176,6 +180,8 @@ canonical status lives in their own files, not here.
 | 011 | need: a periodic, read-only status dashboard for the leader and its children — on `004`'s reader (decision 21): a watch view and a push alert. Watch view built 2026-11-30 (suite `8z`): `make runs ARGS=--watch`, age flags, token counts (decision 28). Push alert built 2026-11-30 (suite `8z3`): `runs-alert.py`, `make runs-alert-install` / `-remove`, `launchd` + `osascript` (decision 29); not installed on any machine | done — closed 2026-11-30 (dispatch-106) |
 | 005 | end of run: branch for review, worktree removal after merge — built 2026-11-30 under decision 24 (suite `8x`, live section `11`): `make run-end`, `make run-stop`, `make runs-clean`, ended runs hidden from `make runs`; `25`'s divergence measure left as a note. Merging moved to `013` (decision 25) | done — closed 2026-11-30 (dispatch-106) |
 | 013 | on-main mode, and the merge on request — built 2026-11-30 under decisions 25 and 26 (suite `8y`, live section `11`); default swapped the same day under decision 27: branch mode by default, `start-work --main` opts in to on-main; `make run-merge`, fast-forward only; schema 4. `--branch` alias removed and merge-6 confirmed 2026-11-30. A turn starts without the leader's `make` variables (decision 30, suite `8z2`), and `start-work` names `make run-end` as the closing step, 2026-11-30 | done — closed 2026-11-30 (dispatch-106) |
+| 014 | gap: a run that the Claude usage limit stops reads as a question — built 2026-11-30 under decisions 35-38 (suite `8z5`): `throttled` state, `throttled_until`, schema 6 | done |
+| 015 | auto-resume a throttled child after its reset — filed 2026-11-30, no code (decision 39) | deferred |
 | 006 | the leader skill gains work start | todo |
 | 007 | acceptance tests | todo |
 | 012 | need: a lean `CLAUDE.md` in every workspace once `dispatch` and the `proposals` leader skill ship — the interim leader rules leave it | todo |
@@ -786,13 +792,13 @@ fixed.
 
 | Field | Set | Meaning |
 |---|---|---|
-| `schema` | at launch | schema version, `5` since decision 32. Version 2 (`hook_turn`, `hook_at`) was withdrawn by decision 22 before any workspace ran it, and is not reused. A version 1 record reads as version 5 with `ended_at: null` and `mode: branch`; a version 3 record reads as version 5 with `mode: branch`; versions 1, 3 and 4 read with `turn_pid: null` |
+| `schema` | at launch | schema version, `6` since decision 36. Version 2 (`hook_turn`, `hook_at`) was withdrawn by decision 22 before any workspace ran it, and is not reused. A version 1 record reads as version 6 with `ended_at: null` and `mode: branch`; a version 3 record reads as version 6 with `mode: branch`; versions 1, 3 and 4 read with `turn_pid: null`; versions 1, 3, 4 and 5 read with `throttled_until: null` |
 | `repo`, `task` | at launch | target repo name in `repos.yml`, task ID in its task system |
 | `title` | at launch | the task title, once (`011` gap 3) |
 | `worktree`, `branch` | at launch | absolute path of the folder the child runs in, and its branch: the worktree and `work/<task>`, or, on-main, the main checkout and its default branch (`013`) |
 | `session_id` | at launch, before turn 1 | the UUID passed to `--session-id` (decision 15) |
 | `name` | at launch | `child:<repo>:<task>`, the `-n` value and the `claude agents` filter |
-| `state` | every write | `running`, `waiting`, `finished`, or `stopped` (`011` gap 1) |
+| `state` | every write | `running`, `waiting`, `finished`, `stopped` (`011` gap 1), or `throttled` (decision 36) |
 | `turn` | every turn | number of the current or last turn |
 | `pid` | turn start; `null` at exit | PID of the live `claude -p` process |
 | `exit_code` | turn exit | exit code of the last turn; `null` while it runs |
@@ -801,6 +807,7 @@ fixed.
 | `ended_at` | run end (`005`) | ISO 8601 time the run ended; `null` while it is open (decision 24) |
 | `mode` | at launch | `branch` (the default, decision 27) or `main` (`--main`; decision 26; `013`) |
 | `turn_pid` | turn start; `null` at exit | PID of the live turn's turn script, `run-turn.py`; `make run-stop ARGS=--kill` stops it and `pid` (decision 32) |
+| `throttled_until` | turn exit | the usage limit's reset time, ISO 8601 UTC, when the state is `throttled`; `null` otherwise, and `null` for a throttled run whose message gave no reset time (decisions 36, 37) |
 
 States:
 
@@ -810,6 +817,8 @@ States:
 - `waiting` and `finished` — the last turn exited cleanly. Decision 17 gives
   the rule that picks one. `001` only reserves the names. `003` implements the
   rule (`_runs_lib.exit_state`).
+- `throttled` — the Claude usage limit ended the last turn, whatever its exit
+  code (decisions 35, 36; `014`).
 
 Every write is atomic (write a temporary file, then rename), so a reader never
 sees a half-written file.
@@ -1423,6 +1432,56 @@ the leader's `make` variables to the child.
 | full suite, with the seven set as a `make` caller sets them | pass, 866 (43 failed before the suite fix) |
 | `start-work` names `make run-end RUN=<id>`, not `remove-worktree` | pass (`8u`) |
 
+### 014 — gap: a run that the usage limit stops reads as a question
+
+**Found in use** (throttle-5, 2026-11-30). When a child's turn ends because
+the Claude subscription's usage limit was reached, the turn ends with an
+error text and no report block. The run then read as a question (`waiting`)
+or a crash (`stopped`), and nothing continued it. The leader and the push
+alert could not tell "the child asks you" from "the child waits for the
+limit to reset".
+
+**Built 2026-11-30** (suite `8z5`):
+
+1. `run-turn.py` reads the turn's result JSON with `_runs_lib.turn_limit`.
+   The rule and its evidence are decision 35.
+2. A limit turn writes `state: throttled` and `throttled_until`, the reset
+   time as ISO 8601 UTC, or `null` (decisions 36, 37). Schema 6.
+3. `make runs`, the watch view and `make run-status` show `throttled until
+   <time>`; the watch view flags `limit reset` once the time passes.
+4. `make run-reply` takes a throttled run like a `waiting` one. A throttled
+   run counts toward `run_max_open`.
+5. The push alert notifies once when a run becomes throttled, and once when
+   its reset passes (decision 38).
+
+**Out of scope:** an automatic resume (`015`), any call that probes the
+limit, and the leader's own interactive session.
+
+**Done when:**
+
+1. Fixture turn outputs for a limit with a reset time, a limit without one,
+   and ordinary errors give `throttled`, `throttled` with `null`, and
+   `stopped` or `waiting`. *Met: suite `8z5`, `tests/fixtures/turns/`.*
+2. A schema 1, 3, 4 or 5 record still reads. *Met: suite `8r`.*
+3. The readers, the reply verb, the open-run count and the alert behave as
+   listed above. *Met: suite `8z5`.*
+
+### 015 — auto-resume a throttled child after its reset
+
+**Deferred** (decision 39). No code.
+
+The push alert's background job would send a fixed reply itself, such as
+"You were throttled by the usage limit; continue", to a `throttled` run
+whose `throttled_until` has passed. It would send at most one reply per run
+and reset time.
+
+**Risk:** auto-resumed children spend the next usage window before the owner
+is back. Only `run_max_open` limits that. A child that hits the limit again
+would also be resumed again, one window after the next.
+
+**Status:** deferred until the workflow self-review shows unattended runs
+stalling on the limit.
+
 ### 006 — the leader skill gains work start
 
 The `proposals` effort ships the leader skill. Work start either joins it or
@@ -1944,6 +2003,95 @@ Settled by the user on 2026-10-22 unless marked. One line each.
       not name the push, so the classifier was right to refuse it.
     - **Cost:** three lines; the managed block is 50 lines, under its cap
       of 60.
+35. **A turn is `throttled` when its result JSON says the usage limit ended
+    it** (owner-approved fix, 2026-11-30; throttle-5; `014`). *Built
+    2026-11-30 (suite `8z5`).*
+    - **The rule** (`_runs_lib.is_usage_limit`): `api_error` is
+      `"usage_limit_reached"`; or, if that field is ever left out,
+      `is_error` is `true`, `api_error_status` is `429`, and `result`
+      starts with `You've hit your ` or `You've reached your `. Nothing
+      else counts.
+    - **Evidence.** No turn on this machine ever hit the limit: no run
+      folder's `turns/*.json` or `*.stderr`, and no transcript under
+      `~/.claude/projects/` (the only synthetic API errors there are
+      `authentication_failed`, "Login expired · Please run /login"). The
+      rule comes from Claude Code 2.1.332's own code
+      (`~/.local/share/claude/versions/2.1.332`, read with `strings`).
+      Nothing here tried to reach the limit.
+      1. The 429 handler builds the message and tags it:
+         `return yi({content:ot+mrs(z,ot,e),error:"rate_limit",
+         ...(z.dailyCapPaused===!0||rFi(ot))&&{apiError:"usage_limit_reached",
+         apiErrorParams:{rate_limit_info:Mpr(z)}},quotaLimits:qGt(e)})`.
+      2. `rFi` is true for a text that starts with one of
+         `["You've hit your","You've reached your","You're out of usage
+         credits", …]`.
+      3. The text: `function q(e,n,r,d){…return`You've hit your
+         ${e}${n}${g}`}`, where `n` is `` ` · resets ${_}` `` and `e` is a
+         limit name: `five_hour:"5-hour limit",seven_day:"weekly limit",
+         seven_day_opus:"Opus limit", …`, or `"usage limit"`.
+      4. Print mode copies the last API-error message into the result:
+         `Ge=h.isApiErrorMessage===!0,Qe=h.apiErrorStatus??null, …
+         rs=Ge?h.apiError:void 0`, then `is_error:Ge||hs, …
+         variant:{subtype:"success",api_error_status:Qe, …
+         ...rs!==void 0&&{api_error:rs},result:vs` (`vs` is the error text).
+      5. The exit code: `lu=!(Os?.type==="result"&&Os?.is_error||au)`,
+         `uu=!lu?1:…`, reason `"last_turn_failed"`. So the process exits 1.
+    - **Why the fallback.** The CLI's schema marks `api_error`
+      `@internal`. The text and `api_error_status` are public, so the
+      fallback still works if a later version leaves `api_error` out. It
+      needs all three parts, so a per-minute 429 or a quoted text does not
+      match.
+    - **The brief said `waiting`; 2.1.332 gives `stopped`.** By point 5
+      the turn exits 1, so before this fix `run-turn.py` wrote `stopped`
+      (decision 16), not `waiting`. Either way the run did not say why. The
+      limit check comes before the exit-code rule, so both read as
+      `throttled` now.
+    - **Not covered:** a limit the API reports in some other way (no
+      evidence of one), and the leader's own session.
+36. **`throttled` is a state, with `throttled_until`; schema 6** (owner,
+    2026-11-30; `014`). *Built 2026-11-30 (suite `8r`, `8z5`).*
+    - **A state, not a field beside `stopped`:** the leader's next step
+      differs (wait for a time, then reply), and `011` gap 1 lets the
+      state say how the last turn ended.
+    - **`throttled_until`:** ISO 8601 UTC, or `null`. Only the turn script
+      sets it, at the exit (decision 22); a turn start and `run-stop` clear
+      it. It is non-null only while the state is `throttled`.
+    - **Schema 6.** A v1, v3, v4 or v5 record reads as v6 with
+      `throttled_until: null`. An older reader refuses a v6 file rather
+      than meet a state it does not know.
+    - **Open, and replied to like `waiting`.** A throttled run counts
+      toward `run_max_open` (decision 33 counts any state). `make
+      run-reply` already takes any state but `running`, so it needed no
+      change; that is how the leader continues the run.
+37. **The reset time is read from the limit text; unread means `null`**
+    (2026-11-30; `014`). *Built 2026-11-30 (suite `8z5`).*
+    - **The form** (2.1.332, `ZN`): `resets 5pm (America/Los_Angeles)` or
+      `5:30pm` when the reset is within 24 hours; `Dec 3, 5pm (Zone)`
+      beyond; with the year when it is not the current one. The zone is
+      the IANA name the CLI used.
+    - **A time with no date** is its next occurrence after the turn's
+      end, in that zone: the CLI leaves out the date only within 24 hours.
+    - **Anything else gives `null`:** no `resets` part, an unknown zone,
+      an impossible date. The run is still `throttled`. The views say
+      `throttled until unknown`. Nothing guesses a time, and nothing calls
+      Claude to find one.
+38. **The push alert fires twice per throttled turn, at most** (2026-11-30;
+    `014`). *Built 2026-11-30 (suite `8z5`).*
+    - **Once when a run becomes throttled:** "throttled until <time>", or
+      "throttled until unknown".
+    - **Once when `throttled_until` passes:** "limit reset: continue with
+      make run-reply". A run with no reset time never gets it.
+    - **No repeats:** the "last seen" entry keys on the run's state, turn
+      and `throttled_until`, plus whether the reset passed. A run first
+      seen after its reset gets the reset alert only.
+    - **Shown as:** the watch view's FLAG `limit reset`, and the reader's
+      JSON keys `throttled_until` and `limit_reset` (no `READER_SCHEMA`
+      bump: no key changed).
+39. **No automatic resume yet; `015` is deferred** (owner, 2026-11-30).
+    The background job could send a fixed "you were throttled; continue"
+    reply after the reset. That spends the next usage window while the
+    owner is away, and only `run_max_open` caps it. Revisit when the
+    workflow self-review shows unattended runs stalling on the limit.
 
 ## Open questions
 

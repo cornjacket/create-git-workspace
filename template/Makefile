@@ -129,8 +129,8 @@ runs-clean: ## list (or with --yes delete) ended run folders past retention   AR
 
 # The push alert (dispatch 011, decision 29): a macOS launchd job runs
 # runs-alert.py every run_alert_interval_seconds (default 180) and posts a
-# notification when a run turns waiting/finished/stopped, shows MISMATCH, or
-# passes the age limit. No Claude call. One plist per workspace, under
+# notification when a run turns waiting/finished/stopped/throttled, shows
+# MISMATCH, passes the age limit, or reaches its usage-limit reset time. No Claude call. One plist per workspace, under
 # ~/Library/LaunchAgents/; install and remove are idempotent.
 runs-alert: ## check the runs once and notify on a change (what the launchd job runs)
 	@python3 $(SCRIPTS)/runs-alert.py check

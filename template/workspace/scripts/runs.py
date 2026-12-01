@@ -14,8 +14,10 @@ are hidden, with a count, unless `--all` is given; then their STATE reads
 `<state>/ended`.
 
 `show` prints one run's whole record, the live view, the last turn's
-`result` text when the run is `waiting` or `finished` (a waiting run's text
-holds its question), and the paths of every turn file.
+`result` text when the run is `waiting`, `finished` or `throttled` (a waiting
+run's text holds its question; a throttled run's, the limit message), and
+the paths of every turn file. A throttled run's STATE reads `throttled until
+<reset time>` in both `list` forms (decision 35).
 
 `list --watch` is `011`'s watch view (decision 21): it redraws one line per
 open run every N seconds until Ctrl-C. See `watch` below.
@@ -65,7 +67,12 @@ def pid_cell(v):
 
 
 def state_cell(v, f):
-    return f"{f['state']}/ended" if v["ended"] else f["state"]
+    """The STATE cell. A throttled run shows its reset time (decision 35):
+    `throttled until 17:00`, or `throttled until unknown`."""
+    state = f["state"]
+    if state == R.THROTTLED:
+        state = f"{state} until {RR.format_until(v['throttled_until'])}"
+    return f"{state}/ended" if v["ended"] else state
 
 
 def print_list(data):
@@ -129,10 +136,17 @@ def print_show(v):
     else:
         print("running now: no")
     state = R.state_of(v["status"])
-    if state in (R.WAITING, R.FINISHED):
+    if state == R.THROTTLED:
+        until = v["throttled_until"]
+        print(f"throttled: the usage limit ended turn {R.turn_of(v['status'])}; "
+              + (f"it resets at {RR.format_until(until)}"
+                 + (" (passed)" if v["limit_reset"] else "")
+                 if until is not None else "the reset time is unknown"))
+    if state in (R.WAITING, R.FINISHED, R.THROTTLED):
         rf = R.result_file_of(v["status"])
-        label = "question (the last turn's result)" if state == R.WAITING \
-            else "the last turn's result"
+        label = {R.WAITING: "question (the last turn's result)",
+                 R.THROTTLED: "the limit message (the last turn's result)"}.get(
+                     state, "the last turn's result")
         print()
         print(f"{label}, {rf}:")
         print("-" * 72)
@@ -151,6 +165,10 @@ def print_show(v):
     elif state == R.WAITING:
         print()
         print(f"reply with: make run-reply RUN={v['id']} FILE=<reply.md>")
+    elif state == R.THROTTLED:
+        print()
+        print(("the limit has reset; " if v["limit_reset"] else "after the reset, ")
+              + f"continue with: make run-reply RUN={v['id']} FILE=<reply.md>")
     if state == R.FINISHED and not R.is_on_main(v["status"]):
         print(f"merge it, only when the owner asks (fast-forward only), with: "
               f"make run-merge RUN={v['id']}")
@@ -172,12 +190,13 @@ def print_show(v):
 #   running, no live process (the reader's MISMATCH)     FLAG `MISMATCH`, red
 #   finished, younger than run_recent_minutes            FLAG `new`, bold
 #   finished, older                                      no flag, dimmed
+#   throttled, its reset time passed (decision 35)       FLAG `limit reset`, bold
 #   an ended run (`--all`)                                dimmed
 # Color is off when NO_COLOR is set (any non-empty value) or stdout is not a
 # terminal.
 # ---------------------------------------------------------------------------
 WATCH_TITLE_WIDTH = 32
-TOKEN_STATES = (R.WAITING, R.FINISHED, R.STOPPED)
+TOKEN_STATES = (R.WAITING, R.FINISHED, R.STOPPED, R.THROTTLED)
 _SGR = {"red": "\033[31;1m", "bold": "\033[1m", "dim": "\033[2m"}
 _RESET = "\033[0m"
 _CLEAR = "\033[H\033[2J"
@@ -205,6 +224,8 @@ def age_flag(v, settings):
         if age > limit * 60:
             return f"over {limit}m", "red"
         return "", None
+    if state == R.THROTTLED:
+        return ("limit reset", "bold") if v["limit_reset"] else ("", None)
     if state == R.FINISHED:
         if age < settings["run_recent_minutes"] * 60:
             return "new", "bold"
